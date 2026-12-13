@@ -123,6 +123,9 @@ try {
     if (-not $Makensis -and (Test-Path "C:\Program Files (x86)\NSIS\makensis.exe")) {
       $Makensis = "C:\Program Files (x86)\NSIS\makensis.exe"
     }
+    if (-not $Makensis -and (Test-Path "C:\Program Files\NSIS\makensis.exe")) {
+      $Makensis = "C:\Program Files\NSIS\makensis.exe"
+    }
     if (-not $Makensis) {
       throw "makensis not found. Install NSIS or pass -SkipInstaller."
     }
@@ -132,6 +135,7 @@ try {
 
     $NsiPath = Join-Path $RootDir "build\windows\nsis\installer.nsi"
     & $Makensis `
+      /INPUTCHARSET UTF8 `
       "/DAPP_VERSION=$AppVersion" `
       "/DWIN_VERSION=$WinVersion" `
       "/DTARGET_ARCH=$Arch" `
