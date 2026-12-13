@@ -17,6 +17,14 @@
 
 ---
 
+## 🖼️ 界面预览
+
+| 浅色主题 | 深色主题 |
+| :---: | :---: |
+| ![ClipHub 浅色主题](docs/screenshots/preview-light.jpg) | ![ClipHub 深色主题](docs/screenshots/preview-dark.jpg) |
+
+---
+
 ## ✨ 为什么选择 ClipHub
 
 大多数剪贴板工具只停留在“记录与粘贴”，而 **ClipHub** 将**全格式剪贴板历史**与**本地命令自动化引擎**融为一体：
