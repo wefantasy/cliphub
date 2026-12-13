@@ -7,7 +7,7 @@ import { useUiStore } from './ui'
 
 export const DEFAULT_APPEARANCE: AppearanceSettings = {
   theme: 'system',
-  compactMode: false,
+  compactMode: true,
   showTrayIcon: true,
   showSourceApp: true,
   fontSize: 14,

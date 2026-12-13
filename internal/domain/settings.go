@@ -132,7 +132,7 @@ func DefaultAppSettings() AppSettings {
 		},
 		Appearance: AppearanceSettings{
 			Theme:         ThemeSystem,
-			CompactMode:   false,
+			CompactMode:   true,
 			ShowTrayIcon:  true,
 			ShowSourceApp: true,
 			FontSize:      14,

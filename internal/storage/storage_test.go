@@ -619,7 +619,7 @@ func TestLogRepoAndSettingsRepo(t *testing.T) {
 	if err != nil {
 		t.Fatalf("GetSettings default error = %v", err)
 	}
-	if def.Hotkeys.ToggleWindow != "Alt+X" || def.Paste.DefaultBehavior != domain.CopyOnly || def.Retention.MaxItems != 1000 {
+	if def.Hotkeys.ToggleWindow != "Alt+X" || def.Paste.DefaultBehavior != domain.CopyOnly || def.Retention.MaxItems != 1000 || !def.Appearance.CompactMode {
 		t.Fatalf("unexpected default settings: %+v", def)
 	}
 
