@@ -21,7 +21,7 @@ import (
 var assets embed.FS
 
 // version is overridden at build time via -ldflags "-X main.version=x.y.z".
-var version = "0.1.0-dev"
+var version = "0.0.1-dev"
 
 // AppService exposes core application lifecycle methods to the frontend.
 type AppService struct{}

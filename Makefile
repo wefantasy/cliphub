@@ -1,6 +1,6 @@
 .PHONY: bindings frontend test icons package clean
 
-VERSION ?= $(shell git describe --tags --exact-match 2>/dev/null || echo 0.1.0-dev)
+VERSION ?= $(shell git describe --tags --exact-match 2>/dev/null || echo 0.0.1-dev)
 
 bindings:
 	./scripts/build_frontend.sh

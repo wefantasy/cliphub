@@ -34,7 +34,7 @@ jobs:
           elif [[ -n "${INPUT_VERSION}" ]]; then
             RAW="${INPUT_VERSION}"
           else
-            RAW="0.1.0-dev"
+            RAW="0.0.1-dev"
           fi
           VER="${RAW#v}"
           if [[ "$VER" == *-* ]]; then

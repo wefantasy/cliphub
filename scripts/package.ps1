@@ -26,14 +26,14 @@ try {
     } catch {}
   }
   if ([string]::IsNullOrWhiteSpace($rawVersion)) {
-    $rawVersion = "0.1.0-dev"
+    $rawVersion = "0.0.1-dev"
   }
 
   $AppVersion = $rawVersion -replace '^v', ''
   if ($AppVersion -match '^(\d+\.\d+\.\d+)') {
     $NumericVersion = $Matches[1]
   } else {
-    $NumericVersion = "0.1.0"
+    $NumericVersion = "0.0.1"
   }
   $WinVersion = "$NumericVersion.0"
 

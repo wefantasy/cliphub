@@ -8,7 +8,7 @@ info:
   description: "Clipboard history and command automation"
   copyright: "Copyright © 2026 ClipHub"
   comments: "ClipHub — Clipboard history and command automation"
-  version: "0.1.0"
+  version: "0.0.1"
 
 dev_mode:
   root_path: .

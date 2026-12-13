@@ -1,10 +1,10 @@
 Unicode true
 
 !ifndef APP_VERSION
-  !define APP_VERSION "0.1.0"
+  !define APP_VERSION "0.0.1"
 !endif
 !ifndef WIN_VERSION
-  !define WIN_VERSION "0.1.0.0"
+  !define WIN_VERSION "0.0.1.0"
 !endif
 !ifndef INSTALL_SCOPE
   !define INSTALL_SCOPE "user"

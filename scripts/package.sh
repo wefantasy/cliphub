@@ -56,13 +56,13 @@ resolve_version() {
     raw="$(git describe --tags --exact-match 2>/dev/null || true)"
   fi
   if [[ -z "$raw" ]]; then
-    raw="0.1.0-dev"
+    raw="0.0.1-dev"
   fi
   VERSION="${raw#v}"
   if [[ "$VERSION" =~ ^([0-9]+\.[0-9]+\.[0-9]+) ]]; then
     NUMERIC_VERSION="${BASH_REMATCH[1]}"
   else
-    NUMERIC_VERSION="0.1.0"
+    NUMERIC_VERSION="0.0.1"
   fi
 }
 
