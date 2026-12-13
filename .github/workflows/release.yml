@@ -1,0 +1,262 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Version override for dry-run build (e.g. 0.1.0-rc.1)'
+        required: false
+        default: ''
+
+permissions:
+  contents: write
+
+jobs:
+  frontend:
+    runs-on: ubuntu-24.04
+    outputs:
+      version: ${{ steps.meta.outputs.version }}
+      is_prerelease: ${{ steps.meta.outputs.is_prerelease }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+
+      - name: Resolve release version
+        id: meta
+        env:
+          INPUT_VERSION: ${{ inputs.version }}
+        run: |
+          if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
+            RAW="${GITHUB_REF_NAME}"
+          elif [[ -n "${INPUT_VERSION}" ]]; then
+            RAW="${INPUT_VERSION}"
+          else
+            RAW="0.1.0-dev"
+          fi
+          VER="${RAW#v}"
+          if [[ "$VER" == *-* ]]; then
+            PRERELEASE="true"
+          else
+            PRERELEASE="false"
+          fi
+          echo "version=${VER}" >> "$GITHUB_OUTPUT"
+          echo "is_prerelease=${PRERELEASE}" >> "$GITHUB_OUTPUT"
+
+      - name: Setup Go
+        uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install Wails v3 CLI
+        run: CGO_ENABLED=0 go install -tags purego github.com/wailsapp/wails/v3/cmd/wails3@v3.1.0
+
+      - name: Build frontend
+        run: ./scripts/build_frontend.sh
+
+      - name: Upload frontend bundle
+        uses: actions/upload-artifact@v7
+        with:
+          name: frontend-dist
+          path: frontend/dist
+          retention-days: 1
+
+  package-macos:
+    needs: frontend
+    runs-on: macos-15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+
+      - name: Download frontend bundle
+        uses: actions/download-artifact@v8
+        with:
+          name: frontend-dist
+          path: frontend/dist
+
+      - name: Setup Go
+        uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+
+      - name: Import Apple signing certificate (optional)
+        env:
+          APPLE_CERT_P12_BASE64: ${{ secrets.APPLE_CERT_P12_BASE64 }}
+          APPLE_CERT_PASSWORD: ${{ secrets.APPLE_CERT_PASSWORD }}
+          APPLE_SIGNING_IDENTITY_SECRET: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+          APPLE_NOTARY_KEY_BASE64: ${{ secrets.APPLE_NOTARY_KEY_BASE64 }}
+          APPLE_NOTARY_KEY_ID_SECRET: ${{ secrets.APPLE_NOTARY_KEY_ID }}
+          APPLE_NOTARY_ISSUER_ID_SECRET: ${{ secrets.APPLE_NOTARY_ISSUER_ID }}
+        run: |
+          if [[ -n "${APPLE_CERT_P12_BASE64}" ]]; then
+            KEYCHAIN_PATH="${RUNNER_TEMP}/cliphub-signing.keychain-db"
+            KEYCHAIN_PASSWORD="$(openssl rand -hex 16)"
+            P12_PATH="${RUNNER_TEMP}/cert.p12"
+
+            echo "${APPLE_CERT_P12_BASE64}" | base64 --decode > "${P12_PATH}"
+            security create-keychain -p "${KEYCHAIN_PASSWORD}" "${KEYCHAIN_PATH}"
+            security set-keychain-settings -lut 21600 "${KEYCHAIN_PATH}"
+            security unlock-keychain -p "${KEYCHAIN_PASSWORD}" "${KEYCHAIN_PATH}"
+            security import "${P12_PATH}" -P "${APPLE_CERT_PASSWORD}" -A -t cert -f pkcs12 -k "${KEYCHAIN_PATH}"
+            security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "${KEYCHAIN_PASSWORD}" "${KEYCHAIN_PATH}"
+            security list-keychains -d user -s "${KEYCHAIN_PATH}" $(security list-keychains -d user | tr -d '"')
+            rm -f "${P12_PATH}"
+
+            echo "SIGNING_KEYCHAIN_PATH=${KEYCHAIN_PATH}" >> "$GITHUB_ENV"
+            echo "APPLE_SIGNING_IDENTITY=${APPLE_SIGNING_IDENTITY_SECRET}" >> "$GITHUB_ENV"
+
+            if [[ -n "${APPLE_NOTARY_KEY_BASE64}" ]]; then
+              NOTARY_KEY_PATH="${RUNNER_TEMP}/AuthKey.p8"
+              echo "${APPLE_NOTARY_KEY_BASE64}" | base64 --decode > "${NOTARY_KEY_PATH}"
+              echo "APPLE_NOTARY_KEY_PATH=${NOTARY_KEY_PATH}" >> "$GITHUB_ENV"
+              echo "APPLE_NOTARY_KEY_ID=${APPLE_NOTARY_KEY_ID_SECRET}" >> "$GITHUB_ENV"
+              echo "APPLE_NOTARY_ISSUER_ID=${APPLE_NOTARY_ISSUER_ID_SECRET}" >> "$GITHUB_ENV"
+            fi
+          fi
+
+      - name: Package macOS Universal DMG
+        run: ./scripts/package.sh --version "${{ needs.frontend.outputs.version }}" --arch universal --skip-frontend
+
+      - name: Clean up signing keychain
+        if: always()
+        run: |
+          if [[ -n "${SIGNING_KEYCHAIN_PATH:-}" ]] && [[ -f "${SIGNING_KEYCHAIN_PATH}" ]]; then
+            security delete-keychain "${SIGNING_KEYCHAIN_PATH}" || true
+          fi
+          if [[ -n "${APPLE_NOTARY_KEY_PATH:-}" ]] && [[ -f "${APPLE_NOTARY_KEY_PATH}" ]]; then
+            rm -f "${APPLE_NOTARY_KEY_PATH}"
+          fi
+
+      - name: Upload macOS artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: release-macos
+          path: dist/*.dmg
+          if-no-files-found: error
+
+  package-windows:
+    needs: frontend
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+
+      - name: Download frontend bundle
+        uses: actions/download-artifact@v8
+        with:
+          name: frontend-dist
+          path: frontend/dist
+
+      - name: Setup Go
+        uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+
+      - name: Install Wails v3 CLI
+        run: go install github.com/wailsapp/wails/v3/cmd/wails3@v3.1.0
+
+      - name: Package Windows amd64 (ZIP + NSIS)
+        shell: pwsh
+        run: ./scripts/package.ps1 -Version "${{ needs.frontend.outputs.version }}" -Arch amd64 -SkipFrontend
+
+      - name: Package Windows arm64 (ZIP + NSIS)
+        shell: pwsh
+        run: ./scripts/package.ps1 -Version "${{ needs.frontend.outputs.version }}" -Arch arm64 -SkipFrontend
+
+      - name: Upload Windows artifacts
+        uses: actions/upload-artifact@v7
+        with:
+          name: release-windows
+          path: |
+            dist/*.zip
+            dist/*.exe
+          if-no-files-found: error
+
+  package-linux:
+    needs: frontend
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-24.04
+            arch: amd64
+          - os: ubuntu-24.04-arm
+            arch: arm64
+    runs-on: ${{ matrix.os }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+
+      - name: Download frontend bundle
+        uses: actions/download-artifact@v8
+        with:
+          name: frontend-dist
+          path: frontend/dist
+
+      - name: Install Linux GTK4/WebKitGTK dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libgtk-4-dev libwebkitgtk-6.0-dev pkg-config
+
+      - name: Setup Go
+        uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+
+      - name: Install Wails v3 CLI
+        run: CGO_ENABLED=0 go install -tags purego github.com/wailsapp/wails/v3/cmd/wails3@v3.1.0
+
+      - name: Package Linux DEB, RPM, and TAR.GZ
+        run: ./scripts/package.sh --version "${{ needs.frontend.outputs.version }}" --arch "${{ matrix.arch }}" --skip-frontend
+
+      - name: Upload Linux artifacts
+        uses: actions/upload-artifact@v7
+        with:
+          name: release-linux-${{ matrix.arch }}
+          path: |
+            dist/*.deb
+            dist/*.rpm
+            dist/*.tar.gz
+          if-no-files-found: error
+
+  release:
+    needs: [frontend, package-macos, package-windows, package-linux]
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Download all platform artifacts
+        uses: actions/download-artifact@v8
+        with:
+          pattern: release-*
+          path: release-assets
+          merge-multiple: true
+
+      - name: Generate SHA256SUMS.txt
+        run: |
+          cd release-assets
+          sha256sum * > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+
+      - name: Upload combined dry-run artifact
+        if: github.event_name == 'workflow_dispatch'
+        uses: actions/upload-artifact@v7
+        with:
+          name: cliphub-release-dryrun
+          path: release-assets/*
+
+      - name: Publish GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v3
+        with:
+          files: release-assets/*
+          fail_on_unmatched_files: true
+          generate_release_notes: true
+          prerelease: ${{ needs.frontend.outputs.is_prerelease == 'true' }}

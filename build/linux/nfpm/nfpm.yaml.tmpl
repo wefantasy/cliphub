@@ -1,0 +1,44 @@
+name: "cliphub"
+arch: "__ARCH__"
+platform: "linux"
+version: "__VERSION__"
+section: "utils"
+priority: "optional"
+maintainer: "ClipHub <noreply@github.com>"
+description: "Clipboard history and command automation"
+vendor: "ClipHub"
+homepage: "https://github.com/wefantasy/cliphub"
+license: "MIT"
+release: "1"
+
+contents:
+  - src: "./bin/cliphub"
+    dst: "/usr/local/bin/cliphub"
+  - src: "./internal/assets/icons/app-icon-512.png"
+    dst: "/usr/share/icons/hicolor/512x512/apps/cliphub.png"
+  - src: "./internal/assets/icons/app-icon-256.png"
+    dst: "/usr/share/icons/hicolor/256x256/apps/cliphub.png"
+  - src: "./build/linux/cliphub.desktop"
+    dst: "/usr/share/applications/cliphub.desktop"
+
+depends:
+  - libgtk-4-1
+  - libwebkitgtk-6.0-4
+
+recommends:
+  - wl-clipboard
+  - xclip
+  - xdotool
+
+overrides:
+  rpm:
+    depends:
+      - gtk4
+      - webkitgtk6.0
+    recommends:
+      - wl-clipboard
+      - xclip
+      - xdotool
+
+scripts:
+  postinstall: "./build/linux/nfpm/scripts/postinstall.sh"

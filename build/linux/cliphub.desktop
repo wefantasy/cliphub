@@ -1,0 +1,10 @@
+[Desktop Entry]
+Version=1.0
+Name=ClipHub
+Comment=Clipboard history and command automation
+Exec=/usr/local/bin/cliphub %u
+Icon=cliphub
+Terminal=false
+Type=Application
+Categories=Utility;
+StartupWMClass=cliphub

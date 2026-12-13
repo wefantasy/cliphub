@@ -1,0 +1,333 @@
+@import "tailwindcss";
+
+/* Dark mode is driven by the `.dark` class on <html> (see composables/useAppearance.ts). */
+@custom-variant dark (&:where(.dark, .dark *));
+/* Compact density: `html[data-compact]`. Usage: `compact:py-1` */
+@custom-variant compact (&:where([data-compact], [data-compact] *));
+
+/* ---------------------------------------------------------------------------
+ * Design tokens. All colors are CSS variables so light/dark switch instantly.
+ * Use them through Tailwind utilities: bg-app, bg-surface, bg-elevated, bg-hover,
+ * border-line, text-fg, text-muted, text-subtle, bg-accent, text-accent, text-on-accent,
+ * bg-accent-soft, text-danger, bg-danger-soft, text-success, bg-success-soft,
+ * text-warning, bg-warning-soft.
+ * ------------------------------------------------------------------------- */
+@theme inline {
+  --color-app: var(--c-app);
+  --color-surface: var(--c-surface);
+  --color-elevated: var(--c-elevated);
+  --color-hover: var(--c-hover);
+  --color-active: var(--c-active);
+  --color-line: var(--c-line);
+  --color-line-strong: var(--c-line-strong);
+  --color-fg: var(--c-fg);
+  --color-muted: var(--c-muted);
+  --color-subtle: var(--c-subtle);
+  --color-accent: var(--c-accent);
+  --color-accent-hover: var(--c-accent-hover);
+  --color-accent-soft: var(--c-accent-soft);
+  --color-on-accent: var(--c-on-accent);
+  --color-danger: var(--c-danger);
+  --color-danger-soft: var(--c-danger-soft);
+  --color-success: var(--c-success);
+  --color-success-soft: var(--c-success-soft);
+  --color-warning: var(--c-warning);
+  --color-warning-soft: var(--c-warning-soft);
+  --color-info: var(--c-info);
+  --color-info-soft: var(--c-info-soft);
+
+  --font-sans: var(--font-ui);
+  --font-mono: var(--font-code);
+  /* Content text (clip previews, editors) follows Appearance.fontSize */
+  --text-content: var(--content-font-size);
+}
+
+:root {
+  --font-ui-default: -apple-system, BlinkMacSystemFont, "Segoe UI Variable Text", "Segoe UI", "PingFang SC",
+    "Hiragino Sans GB", "Microsoft YaHei UI", "Microsoft YaHei", "Noto Sans CJK SC", "Noto Sans", Roboto,
+    "Helvetica Neue", Arial, sans-serif;
+  --font-code-default: "JetBrains Mono", "SF Mono", "Cascadia Code", "Cascadia Mono", Consolas, Menlo, "Ubuntu Mono",
+    "Noto Sans Mono CJK SC", monospace;
+  --font-ui: var(--font-ui-default);
+  --font-code: var(--font-code-default);
+  --content-font-size: 14px;
+
+  --c-app: #f5f5f5;
+  --c-surface: #ffffff;
+  --c-elevated: #ffffff;
+  --c-hover: rgb(0 0 0 / 0.04);
+  --c-active: rgb(0 0 0 / 0.08);
+  --c-line: rgb(0 0 0 / 0.08);
+  --c-line-strong: rgb(0 0 0 / 0.15);
+  --c-fg: #0a0a0a;
+  --c-muted: #525252;
+  --c-subtle: #a3a3a3;
+  --c-accent: #171717;
+  --c-accent-hover: #383838;
+  --c-accent-soft: rgb(0 0 0 / 0.065);
+  --c-on-accent: #ffffff;
+  --c-danger: #dc2626;
+  --c-danger-soft: rgb(220 38 38 / 0.08);
+  --c-success: #15803d;
+  --c-success-soft: rgb(21 128 61 / 0.09);
+  --c-warning: #b45309;
+  --c-warning-soft: rgb(180 83 9 / 0.09);
+  --c-info: #404040;
+  --c-info-soft: rgb(0 0 0 / 0.05);
+  --shadow-pop: 0 10px 30px -8px rgb(0 0 0 / 0.18), 0 2px 6px -2px rgb(0 0 0 / 0.08);
+  color-scheme: light;
+}
+
+:root.dark {
+  --c-app: #0a0a0a;
+  --c-surface: #141414;
+  --c-elevated: #1c1c1c;
+  --c-hover: rgb(255 255 255 / 0.05);
+  --c-active: rgb(255 255 255 / 0.09);
+  --c-line: rgb(255 255 255 / 0.08);
+  --c-line-strong: rgb(255 255 255 / 0.16);
+  --c-fg: #ededed;
+  --c-muted: #a1a1a1;
+  --c-subtle: #6b6b6b;
+  --c-accent: #ededed;
+  --c-accent-hover: #ffffff;
+  --c-accent-soft: rgb(255 255 255 / 0.09);
+  --c-on-accent: #0a0a0a;
+  --c-danger: #f87171;
+  --c-danger-soft: rgb(248 113 113 / 0.12);
+  --c-success: #4ade80;
+  --c-success-soft: rgb(74 222 128 / 0.1);
+  --c-warning: #fbbf24;
+  --c-warning-soft: rgb(251 191 36 / 0.1);
+  --c-info: #d4d4d4;
+  --c-info-soft: rgb(255 255 255 / 0.06);
+  --shadow-pop: 0 12px 32px -8px rgb(0 0 0 / 0.6), 0 2px 8px -2px rgb(0 0 0 / 0.4);
+  color-scheme: dark;
+}
+
+/* Root rem stays 16px * UI scale (set inline by useAppearance) */
+html {
+  font-size: 16px;
+}
+
+html,
+body,
+#app {
+  height: 100%;
+  margin: 0;
+  overflow: hidden;
+}
+
+body {
+  background: var(--c-app);
+  color: var(--c-fg);
+  font-family: var(--font-ui);
+  font-size: 0.875rem;
+  line-height: 1.45;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  user-select: none;
+  -webkit-user-select: none;
+  cursor: default;
+}
+
+/* Windows ClearType renders better without grayscale antialiasing */
+html[data-platform="windows"] body {
+  -webkit-font-smoothing: auto;
+  -moz-osx-font-smoothing: auto;
+}
+
+input,
+textarea,
+select,
+[contenteditable="true"],
+.selectable {
+  user-select: text;
+  -webkit-user-select: text;
+}
+
+/* Thin scrollbars */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: var(--c-line-strong) transparent;
+}
+::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+::-webkit-scrollbar-thumb {
+  background: var(--c-line-strong);
+  border-radius: 999px;
+  border: 3px solid transparent;
+  background-clip: content-box;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+:focus-visible {
+  outline: 2px solid var(--c-line-strong);
+  outline-offset: 1px;
+}
+
+/* ---------------------------------------------------------------------------
+ * Shared component classes. Prefer these over ad-hoc styling for consistency.
+ * ------------------------------------------------------------------------- */
+@layer components {
+  .btn {
+    @apply inline-flex items-center justify-center gap-1.5 h-8 px-3 rounded-md text-[0.8125rem] font-medium
+      whitespace-nowrap border border-line bg-surface text-fg transition-colors
+      hover:bg-hover active:bg-active disabled:opacity-50 disabled:pointer-events-none;
+  }
+  .btn-sm {
+    @apply h-7 px-2.5 text-xs;
+  }
+  .btn-xs {
+    @apply h-6 px-2 text-xs gap-1;
+  }
+  .btn-primary {
+    @apply bg-accent text-on-accent border-transparent hover:bg-accent-hover active:bg-accent-hover;
+  }
+  .btn-danger {
+    @apply bg-danger text-white border-transparent hover:opacity-90 active:opacity-80;
+  }
+  .btn-ghost {
+    @apply bg-transparent border-transparent hover:bg-hover;
+  }
+  .btn-icon {
+    @apply h-8 w-8 px-0;
+  }
+  .btn-icon.btn-sm {
+    @apply h-7 w-7 px-0;
+  }
+  .btn-icon.btn-xs {
+    @apply h-6 w-6 px-0;
+  }
+
+  .input {
+    @apply h-8 w-full rounded-md border border-line bg-surface px-2.5 text-[0.8125rem] text-fg
+      placeholder:text-subtle outline-none transition-colors
+      focus:border-subtle focus:ring-2 focus:ring-accent-soft disabled:opacity-60;
+  }
+  .input-sm {
+    @apply h-7 text-xs px-2;
+  }
+  textarea.input {
+    @apply h-auto py-1.5 leading-normal;
+  }
+  .select {
+    @apply h-8 w-full rounded-md border border-line bg-surface pl-2.5 pr-7 text-[0.8125rem] text-fg outline-none
+      transition-colors focus:border-subtle focus:ring-2 focus:ring-accent-soft disabled:opacity-60 appearance-none
+      bg-no-repeat;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%238a94a3' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+    background-position: right 0.5rem center;
+  }
+  .select-trigger {
+    @apply inline-flex w-full items-center justify-between rounded-lg border border-line bg-surface text-fg outline-none
+      transition-all duration-150 hover:border-line-strong hover:bg-hover/60
+      focus-visible:border-line-strong focus-visible:ring-2 focus-visible:ring-accent-soft
+      disabled:pointer-events-none disabled:opacity-50;
+  }
+  .label {
+    @apply block text-xs font-medium text-muted mb-1;
+  }
+  .hint {
+    @apply text-xs text-subtle;
+  }
+
+  .sidebar-item {
+    @apply flex h-8 w-full items-center gap-2.5 rounded-md px-2.5 text-[0.8125rem] transition-colors
+      max-lg:justify-center max-lg:px-0;
+  }
+
+  .card {
+    @apply rounded-lg border border-line bg-surface;
+  }
+  .panel-title {
+    @apply text-[0.6875rem] font-semibold uppercase tracking-wider text-subtle;
+  }
+
+  .badge {
+    @apply inline-flex items-center gap-1 h-5 px-1.5 rounded text-[0.6875rem] font-medium leading-none
+      bg-hover text-muted whitespace-nowrap;
+  }
+  .badge-accent {
+    @apply bg-accent-soft text-accent;
+  }
+  .badge-success {
+    @apply bg-success-soft text-success;
+  }
+  .badge-danger {
+    @apply bg-danger-soft text-danger;
+  }
+  .badge-warning {
+    @apply bg-warning-soft text-warning;
+  }
+  .badge-info {
+    @apply bg-info-soft text-info;
+  }
+
+  .kbd {
+    @apply inline-flex items-center justify-center min-w-5 h-5 px-1 rounded border border-line border-b-2
+      bg-surface font-mono text-[0.6875rem] leading-none text-muted;
+  }
+
+  .content-text {
+    font-size: var(--content-font-size);
+  }
+  .code {
+    @apply font-mono;
+    font-size: calc(var(--content-font-size) - 1px);
+  }
+}
+
+@keyframes drop-pop {
+  0% {
+    transform: scale(1);
+    background-color: var(--c-success-soft);
+    box-shadow: inset 0 0 0 1px var(--c-success);
+  }
+  35% {
+    transform: scale(1.03);
+    background-color: var(--c-success-soft);
+    box-shadow: inset 0 0 0 1px var(--c-success);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+.animate-drop-pop {
+  animation: drop-pop 550ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+html.command-dragging,
+html.command-dragging * {
+  cursor: grabbing !important;
+  user-select: none !important;
+  -webkit-user-select: none !important;
+}
+
+@keyframes drag-pickup {
+  0% {
+    opacity: 0.4;
+    transform: scale(0.72);
+  }
+  65% {
+    opacity: 1;
+    transform: scale(1.08);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+.animate-drag-pickup {
+  animation: drag-pickup 150ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-drop-pop,
+  .animate-drag-pickup {
+    animation: none;
+  }
+}

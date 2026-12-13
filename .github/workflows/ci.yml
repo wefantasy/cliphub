@@ -1,0 +1,82 @@
+name: CI
+
+on:
+  push:
+    branches: [master, main]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  frontend:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+
+      - name: Setup Go
+        uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install Wails v3 CLI
+        run: CGO_ENABLED=0 go install -tags purego github.com/wailsapp/wails/v3/cmd/wails3@v3.1.0
+
+      - name: Generate bindings, typecheck, and build frontend
+        run: ./scripts/build_frontend.sh
+
+  backend:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-15, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+
+      - name: Setup Go
+        uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+
+      - name: Install Linux GTK4/WebKitGTK dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libgtk-4-dev libwebkitgtk-6.0-dev pkg-config xvfb xclip
+
+      - name: Create embed placeholder for frontend/dist
+        shell: bash
+        run: |
+          mkdir -p frontend/dist
+          touch frontend/dist/.keep
+
+      - name: Run Go tests (Linux)
+        if: runner.os == 'Linux'
+        run: xvfb-run -a go test ./...
+
+      - name: Run Go tests (macOS / Windows)
+        if: runner.os != 'Linux'
+        run: go test ./...
+
+      - name: Compile-check desktop binary (Unix)
+        if: runner.os != 'Windows'
+        run: go build -o /dev/null .
+
+      - name: Compile-check desktop binary (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $env:CGO_ENABLED = "0"
+          go build -o NUL .
