@@ -234,3 +234,9 @@ make icons
 ## 📄 开源协议
 
 本项目基于 [MIT License](LICENSE) 开源。
+
+---
+
+## 致谢
+
+感谢 [LINUX DO 社区](https://linux.do/) 。
