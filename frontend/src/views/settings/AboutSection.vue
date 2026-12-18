@@ -1,9 +1,13 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { RefreshCw, ShieldCheck, ShieldAlert, FolderOpen, ExternalLink } from 'lucide-vue-next'
+import { Browser } from '@wailsio/runtime'
+import { CircleAlert, CircleCheck, Download, ExternalLink, FolderOpen, RefreshCw, ShieldAlert, ShieldCheck } from 'lucide-vue-next'
+import { errorMessage } from '@/api'
 import { useAppStore } from '@/stores/app'
 import { useSettingsStore } from '@/stores/settings'
+import { useUiStore } from '@/stores/ui'
+import { formatDate, formatDateTime } from '@/utils/format'
 import HotkeyDisplay from '@/components/ui/HotkeyDisplay.vue'
 import { APP_HOTKEY_IDS } from './sections'
 import logo128 from '@/assets/logo-128.png'
@@ -11,6 +15,9 @@ import logo128 from '@/assets/logo-128.png'
 const { t } = useI18n()
 const app = useAppStore()
 const settingsStore = useSettingsStore()
+const ui = useUiStore()
+
+const RELEASES_FALLBACK_URL = 'https://github.com/wefantasy/cliphub/releases'
 
 const OS_LABELS: Record<string, string> = { darwin: 'macOS', windows: 'Windows', linux: 'Linux' }
 const os = computed(() => settingsStore.platform.os)
@@ -30,6 +37,31 @@ async function recheckAccessibility() {
     await settingsStore.refreshPlatform()
   } finally {
     refreshing.value = false
+  }
+}
+
+const updateIcon = computed(() => {
+  if (app.checkingUpdate) return RefreshCw
+  if (app.hasUpdate) return Download
+  if (app.updateError && !app.updateInfo) return CircleAlert
+  if (app.updateInfo) return CircleCheck
+  return RefreshCw
+})
+
+const updateIconClass = computed(() => {
+  if (app.checkingUpdate) return 'animate-spin text-muted'
+  if (app.hasUpdate) return 'text-success'
+  if (app.updateError && !app.updateInfo) return 'text-danger'
+  if (app.updateInfo) return 'text-success'
+  return 'text-muted'
+})
+
+async function openReleaseDownload() {
+  const target = app.updateInfo?.releaseUrl || RELEASES_FALLBACK_URL
+  try {
+    await Browser.OpenURL(target)
+  } catch (e) {
+    ui.error(errorMessage(e))
   }
 }
 const accessibilityDescriptionKey = computed(() => {
@@ -60,21 +92,91 @@ const inAppShortcuts = computed(() => {
 
 <template>
   <div class="space-y-6">
-    <div class="card flex items-center gap-4 px-5 py-4">
-      <img
-        :src="logo128"
-        :alt="t('common.appName')"
-        class="size-12 shrink-0 select-none object-contain"
-        draggable="false"
-      />
-      <div class="min-w-0 flex-1">
-        <div class="flex items-baseline gap-2">
-          <h2 class="text-base font-semibold">{{ t('common.appName') }}</h2>
-          <span class="selectable text-xs tabular-nums text-muted">{{ app.version ? `v${app.version}` : t('common.state.unknown') }}</span>
+    <div class="card divide-y divide-line">
+      <div class="flex items-center gap-4 px-5 py-4">
+        <img
+          :src="logo128"
+          :alt="t('common.appName')"
+          class="size-12 shrink-0 select-none object-contain"
+          draggable="false"
+        />
+        <div class="min-w-0 flex-1">
+          <div class="flex items-baseline gap-2">
+            <h2 class="text-base font-semibold">{{ t('common.appName') }}</h2>
+            <span class="selectable text-xs tabular-nums text-muted">{{ app.version ? `v${app.version}` : t('common.state.unknown') }}</span>
+          </div>
+          <p class="hint mt-0.5">{{ t('common.tagline') }}</p>
         </div>
-        <p class="hint mt-0.5">{{ t('common.tagline') }}</p>
+        <span class="badge">{{ osLabel }}</span>
       </div>
-      <span class="badge">{{ osLabel }}</span>
+
+      <div class="flex items-start gap-3 px-5 py-3.5">
+        <component :is="updateIcon" class="mt-0.5 size-4 shrink-0" :class="updateIconClass" />
+        <div class="min-w-0 flex-1">
+          <div class="flex flex-wrap items-center gap-2">
+            <span class="text-[0.8125rem] font-medium">{{ t('settings.about.update.title') }}</span>
+            <span v-if="app.hasUpdate && app.updateInfo" class="badge badge-success">
+              {{ t('settings.about.update.availableBadge', { version: `v${app.updateInfo.latestVersion}` }) }}
+            </span>
+            <span v-else-if="app.updateError && !app.checkingUpdate" class="badge badge-danger">
+              {{ t('settings.about.update.errorBadge') }}
+            </span>
+            <span v-else-if="app.updateInfo && !app.checkingUpdate" class="badge badge-success">
+              {{ t('settings.about.update.upToDateBadge') }}
+            </span>
+          </div>
+
+          <p v-if="app.checkingUpdate" class="hint mt-0.5">
+            {{ t('settings.about.update.checking') }}
+          </p>
+          <template v-else-if="app.hasUpdate && app.updateInfo">
+            <p class="hint mt-0.5">
+              {{ t('settings.about.update.availableHint', { latest: `v${app.updateInfo.latestVersion}` }) }}
+              <span v-if="app.updateInfo.publishedAt">
+                · {{ t('settings.about.update.publishedAt', { date: formatDate(app.updateInfo.publishedAt) }) }}
+              </span>
+            </p>
+            <details v-if="app.updateInfo.releaseNotes?.trim()" class="mt-2">
+              <summary class="cursor-pointer select-none text-xs font-medium text-muted hover:text-fg">
+                {{ t('settings.about.update.releaseNotes') }}
+              </summary>
+              <pre class="selectable mt-1.5 max-h-48 overflow-y-auto whitespace-pre-wrap rounded-md border border-line bg-app/60 p-2.5 font-mono text-xs text-muted">{{ app.updateInfo.releaseNotes }}</pre>
+            </details>
+          </template>
+          <p v-else-if="app.updateInfo" class="hint mt-0.5">
+            {{ t('settings.about.update.upToDateHint', { version: app.version ? `v${app.version}` : t('common.state.unknown') }) }}
+            <span v-if="app.updateInfo.checkedAt">
+              · {{ t('settings.about.update.lastChecked', { time: formatDateTime(app.updateInfo.checkedAt) }) }}
+            </span>
+          </p>
+          <p v-else-if="app.updateError" class="hint mt-0.5">
+            {{ t('settings.about.update.errorHint') }}
+          </p>
+          <p v-else class="hint mt-0.5">
+            {{ t('settings.about.update.idleHint') }}
+          </p>
+
+          <p v-if="app.updateError && !app.checkingUpdate" class="selectable mt-1 text-xs text-danger">
+            {{ app.updateError }}
+          </p>
+        </div>
+
+        <div class="flex shrink-0 flex-wrap items-center justify-end gap-1.5">
+          <button
+            v-if="app.hasUpdate"
+            type="button"
+            class="btn btn-sm btn-primary"
+            @click="openReleaseDownload"
+          >
+            <ExternalLink class="size-3.5" />
+            {{ t('settings.about.update.download') }}
+          </button>
+          <button type="button" class="btn btn-sm" :disabled="app.checkingUpdate" @click="app.checkForUpdates()">
+            <RefreshCw class="size-3.5" :class="app.checkingUpdate ? 'animate-spin' : ''" />
+            {{ app.checkingUpdate ? t('settings.about.update.checkingShort') : t('settings.about.update.checkButton') }}
+          </button>
+        </div>
+      </div>
     </div>
 
     <section class="space-y-2">

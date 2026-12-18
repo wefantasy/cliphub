@@ -1,6 +1,6 @@
 import { defineStore } from 'pinia'
-import { ref, watch } from 'vue'
-import { appApi, clipboardApi, errorMessage, type CommandFormRequest, type TabId } from '@/api'
+import { computed, ref, watch } from 'vue'
+import { appApi, clipboardApi, errorMessage, updateApi, type CommandFormRequest, type TabId, type UpdateInfo } from '@/api'
 import { i18n } from '@/i18n'
 import { useSettingsStore } from './settings'
 import { useUiStore } from './ui'
@@ -10,6 +10,10 @@ export const useAppStore = defineStore('app', () => {
   const activeTab = ref<TabId>('history')
   const incognito = ref(false)
   const version = ref('')
+  const updateInfo = ref<UpdateInfo | null>(null)
+  const checkingUpdate = ref(false)
+  const updateError = ref('')
+  const hasUpdate = computed(() => Boolean(updateInfo.value?.hasUpdate))
   /**
    * Pending "run command with form" request. Set by the "command:form_requested" backend
    * event (hotkey) or by the Commands view; consumed by views/commands/CommandFormDialog.vue
@@ -39,6 +43,39 @@ export const useAppStore = defineStore('app', () => {
   async function init() {
     await syncIncognito()
     appApi.version().then((v) => (version.value = v)).catch(() => {})
+    void syncUpdateStatus()
+  }
+
+  function applyUpdateInfo(info: UpdateInfo | null) {
+    updateInfo.value = info
+    if (info) updateError.value = ''
+  }
+
+  async function syncUpdateStatus() {
+    try {
+      const info = await updateApi.status()
+      if (info) applyUpdateInfo(info)
+    } catch {
+      /* backend unavailable */
+    }
+  }
+
+  async function checkForUpdates(): Promise<UpdateInfo | null> {
+    if (checkingUpdate.value) return updateInfo.value
+    checkingUpdate.value = true
+    updateError.value = ''
+    try {
+      const info = await updateApi.check()
+      applyUpdateInfo(info)
+      return info
+    } catch (e) {
+      const msg = errorMessage(e)
+      updateError.value = msg
+      useUiStore().error(msg)
+      return null
+    } finally {
+      checkingUpdate.value = false
+    }
   }
 
   function navigate(tab: TabId) {
@@ -69,5 +106,23 @@ export const useAppStore = defineStore('app', () => {
     formRequest.value = req
   }
 
-  return { activeTab, incognito, version, formRequest, init, navigate, setIncognito, syncIncognito, toggleIncognito, requestForm }
+  return {
+    activeTab,
+    incognito,
+    version,
+    updateInfo,
+    checkingUpdate,
+    updateError,
+    hasUpdate,
+    formRequest,
+    init,
+    navigate,
+    setIncognito,
+    syncIncognito,
+    toggleIncognito,
+    requestForm,
+    applyUpdateInfo,
+    syncUpdateStatus,
+    checkForUpdates,
+  }
 })

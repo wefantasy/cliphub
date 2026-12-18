@@ -1,6 +1,6 @@
 import { Events } from '@wailsio/runtime'
 import { onScopeDispose, getCurrentScope } from 'vue'
-import type { ClipboardItem, CommandFormRequest, ExecutionLog, TabId } from './types'
+import type { ClipboardItem, CommandFormRequest, ExecutionLog, TabId, UpdateInfo } from './types'
 
 /** Backend → frontend events emitted by internal/service/container.go and main.go. */
 export interface BackendEvents {
@@ -20,6 +20,8 @@ export interface BackendEvents {
   'command:executed': ExecutionLog
   /** Runner output mode "notify". */
   'command:notify': { title: string; message: string }
+  /** Release update check finished. */
+  'update:checked': UpdateInfo
 }
 
 export type BackendEventName = keyof BackendEvents

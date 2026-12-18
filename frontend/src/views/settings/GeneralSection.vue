@@ -55,6 +55,9 @@ const language = computed({
         </template>
         <Toggle v-model="draft.appearance.showTrayIcon" :label="t('settings.general.showTrayIcon')" />
       </SettingsRow>
+      <SettingsRow :label="t('settings.general.checkUpdates')" :hint="t('settings.general.checkUpdatesHint')">
+        <Toggle v-model="draft.startup.checkUpdates" :label="t('settings.general.checkUpdates')" />
+      </SettingsRow>
     </SettingsCard>
   </div>
 </template>

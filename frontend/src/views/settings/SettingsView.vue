@@ -172,7 +172,7 @@ onBeforeUnmount(() => {
         v-for="s in SETTINGS_SECTIONS"
         :key="s.id"
         type="button"
-        class="flex items-center gap-2.5 rounded-md px-2.5 py-1.5 text-left text-[0.8125rem] transition-colors"
+        class="relative flex items-center gap-2.5 rounded-md px-2.5 py-1.5 text-left text-[0.8125rem] transition-colors"
         :class="selectedSettingsSection === s.id ? 'bg-accent-soft font-medium text-accent' : 'text-muted hover:bg-hover hover:text-fg'"
         :aria-current="selectedSettingsSection === s.id ? 'page' : undefined"
         :title="t(`settings.sections.${s.id}.title`)"
@@ -180,6 +180,11 @@ onBeforeUnmount(() => {
       >
         <component :is="s.icon" class="size-4 shrink-0" />
         <span class="truncate max-md:hidden">{{ t(`settings.sections.${s.id}.title`) }}</span>
+        <span
+          v-if="s.id === 'about' && app.hasUpdate"
+          class="ml-auto size-1.5 shrink-0 rounded-full bg-danger ring-2 ring-danger/20 max-md:absolute max-md:right-1 max-md:top-1 max-md:ml-0"
+          aria-hidden="true"
+        />
       </button>
     </nav>
 

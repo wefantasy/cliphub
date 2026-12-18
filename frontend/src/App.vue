@@ -54,7 +54,7 @@ const showA11yBanner = computed(
   () => settings.loaded && settings.platform.os === 'darwin' && !settings.platform.accessibilityGranted && !a11yDismissed.value,
 )
 
-function openA11ySettings() {
+function openAboutSettings() {
   selectedSettingsSection.value = 'about'
   app.navigate('settings')
 }
@@ -68,6 +68,9 @@ onBackendEvent('navigate:tab', (tab) => {
 onBackendEvent('incognito:changed', (enabled) => app.setIncognito(!!enabled))
 onBackendEvent('command:form_requested', (req) => app.requestForm(req))
 onBackendEvent('command:notify', (p) => ui.info(p?.message ?? '', p?.title || undefined))
+onBackendEvent('update:checked', (info) => {
+  if (info) app.applyUpdateInfo(info)
+})
 
 // ----- global keyboard shortcuts -----
 // Views register their own handlers on `document` (fires before this window listener) and
@@ -208,7 +211,31 @@ onBeforeUnmount(() => {
           <Languages class="size-4 shrink-0" />
           <span class="truncate max-lg:hidden">{{ currentLocaleLabel }}</span>
         </button>
-        <span v-if="app.version" class="mt-1.5 px-2.5 text-[0.625rem] text-subtle max-lg:px-0 max-lg:text-center">v{{ app.version }}</span>
+        <button
+          v-if="app.version"
+          type="button"
+          class="mt-1.5 flex w-full items-center gap-1.5 rounded-md px-2.5 py-1 text-[0.625rem] transition-colors hover:bg-hover max-lg:justify-center max-lg:px-0"
+          :class="app.hasUpdate ? 'font-medium text-fg' : 'text-subtle hover:text-muted'"
+          :title="
+            app.hasUpdate
+              ? t('common.update.availableTitle', { version: `v${app.updateInfo?.latestVersion}` })
+              : `v${app.version}`
+          "
+          @click="openAboutSettings"
+        >
+          <span class="truncate tabular-nums">v{{ app.version }}</span>
+          <span
+            v-if="app.hasUpdate"
+            class="size-1.5 shrink-0 rounded-full bg-danger ring-2 ring-danger/20"
+            aria-hidden="true"
+          />
+          <span
+            v-if="app.hasUpdate"
+            class="ml-auto shrink-0 rounded bg-danger-soft px-1 py-0.5 text-[0.5625rem] font-semibold leading-none text-danger max-lg:hidden"
+          >
+            {{ t('common.update.badge') }}
+          </span>
+        </button>
       </div>
     </aside>
 
@@ -229,7 +256,7 @@ onBeforeUnmount(() => {
         <ShieldAlert class="size-3.5 shrink-0" />
         <span class="flex-1">{{ t('common.accessibility.banner') }}</span>
         <button class="btn btn-xs btn-primary" @click="settings.requestAccessibility()">{{ t('common.accessibility.request') }}</button>
-        <button class="btn btn-xs btn-ghost text-info" @click="openA11ySettings">{{ t('common.nav.settings') }}</button>
+        <button class="btn btn-xs btn-ghost text-info" @click="openAboutSettings">{{ t('common.nav.settings') }}</button>
         <button class="rounded p-0.5 hover:bg-hover" @click="a11yDismissed = true"><X class="size-3.5" /></button>
       </div>
 

@@ -115,4 +115,8 @@ export default {
   errors: {
     backendUnavailable: 'Backend unavailable — run inside the ClipHub app.',
   },
+  update: {
+    badge: 'New',
+    availableTitle: 'Update {version} available — click to view',
+  },
 }

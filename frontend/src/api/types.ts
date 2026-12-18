@@ -300,6 +300,17 @@ export interface PlatformInfo {
   accessibilityGranted: boolean
 }
 
+export interface UpdateInfo {
+  currentVersion: string
+  latestVersion: string
+  hasUpdate: boolean
+  releaseName?: string
+  releaseUrl?: string
+  releaseNotes?: string
+  publishedAt?: string
+  checkedAt: string
+}
+
 // ---------- Navigation ----------
 
 export type TabId = 'history' | 'commands' | 'settings'

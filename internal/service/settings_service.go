@@ -67,6 +67,14 @@ func (s *SettingsService) SaveSettings(settings domain.AppSettings) (*domain.App
 		s.c.notifyLanguage(saved.Appearance.Language)
 	}
 
+	if saved.Startup.CheckUpdates && !prev.Startup.CheckUpdates && s.c.autoCheckUpdates && s.c.getUpdateStatus() == nil {
+		go func() {
+			if _, err := s.c.checkForUpdates(context.Background()); err != nil {
+				log.Printf("cliphub: check updates: %v", err)
+			}
+		}()
+	}
+
 	return &saved, nil
 }
 

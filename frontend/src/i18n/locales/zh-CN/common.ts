@@ -115,4 +115,8 @@ export default {
   errors: {
     backendUnavailable: '后端不可用 — 请在 ClipHub 应用内运行。',
   },
+  update: {
+    badge: '有更新',
+    availableTitle: '发现新版本 {version}，点击前往查看',
+  },
 }

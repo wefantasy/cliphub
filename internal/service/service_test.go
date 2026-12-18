@@ -7,17 +7,21 @@ import (
 	"image"
 	"image/color"
 	"image/png"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"runtime"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/wefantasy/cliphub/internal/domain"
 	"github.com/wefantasy/cliphub/internal/platform"
 	"github.com/wefantasy/cliphub/internal/storage"
+	"github.com/wefantasy/cliphub/internal/updater"
 )
 
 // --- Test Mocks ---
@@ -1242,5 +1246,163 @@ func TestToggleWindowAndDefaultPasteBehavior(t *testing.T) {
 	}
 	if activated := h.system.ActivatedApps(); len(activated) != 1 || activated[0] != "com.apple.Notes" {
 		t.Fatalf("expected front app Notes remembered on ToggleWindow and reactivated on hide, got %v", activated)
+	}
+}
+
+func newUpdateTestContainer(t *testing.T, cfg Config) (*Container, *mockEvents) {
+	t.Helper()
+	tempDir := t.TempDir()
+	db, err := storage.OpenInMemory(tempDir)
+	if err != nil {
+		t.Fatalf("OpenInMemory: %v", err)
+	}
+	evs := &mockEvents{}
+	cfg.DataDir = tempDir
+	cfg.DB = db
+	cfg.Clipboard = newMockClipboard()
+	cfg.Hotkeys = newMockHotkey()
+	cfg.Input = &mockInput{win: &mockWindow{}}
+	cfg.System = &mockSystem{accessibilityOK: true}
+	cfg.Events = evs
+	cfg.Window = &mockWindow{}
+	cfg.DetectLanguage = func() string { return "en" }
+
+	c, err := NewContainer(cfg)
+	if err != nil {
+		t.Fatalf("NewContainer: %v", err)
+	}
+	if err := c.Start(context.Background()); err != nil {
+		t.Fatalf("Start: %v", err)
+	}
+	t.Cleanup(func() { _ = c.Close() })
+	return c, evs
+}
+
+func TestUpdateService_ManualCheckAndStatus(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{
+			"tag_name": "v0.2.0",
+			"name": "ClipHub v0.2.0",
+			"body": "Release notes",
+			"html_url": "https://github.com/wefantasy/cliphub/releases/tag/v0.2.0",
+			"published_at": "2026-12-01T10:00:00Z"
+		}`))
+	}))
+	defer srv.Close()
+
+	c, evs := newUpdateTestContainer(t, Config{
+		UpdateChecker: updater.NewChecker(updater.Config{
+			CurrentVersion: "0.1.0",
+			Endpoint:       srv.URL,
+		}),
+	})
+
+	if got := c.Update().GetUpdateStatus(); got != nil {
+		t.Fatalf("expected initial GetUpdateStatus = nil, got %+v", got)
+	}
+
+	info, err := c.Update().CheckForUpdates()
+	if err != nil {
+		t.Fatalf("CheckForUpdates: %v", err)
+	}
+	if !info.HasUpdate || info.LatestVersion != "0.2.0" || info.CurrentVersion != "0.1.0" {
+		t.Fatalf("unexpected UpdateInfo: %+v", info)
+	}
+
+	cached := c.Update().GetUpdateStatus()
+	if cached == nil || !cached.HasUpdate || cached.LatestVersion != "0.2.0" {
+		t.Fatalf("unexpected cached status: %+v", cached)
+	}
+
+	checked := evs.WaitFor(t, "update:checked", 1)
+	emitted, ok := checked[0].data[0].(UpdateInfo)
+	if !ok || !emitted.HasUpdate || emitted.LatestVersion != "0.2.0" {
+		t.Fatalf("unexpected update:checked event payload: %#v", checked[0].data)
+	}
+}
+
+func TestUpdateService_AutoCheckEnabled(t *testing.T) {
+	var hits atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hits.Add(1)
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"tag_name":"v0.3.0","html_url":"https://github.com/wefantasy/cliphub/releases/tag/v0.3.0"}`))
+	}))
+	defer srv.Close()
+
+	c, evs := newUpdateTestContainer(t, Config{
+		UpdateChecker: updater.NewChecker(updater.Config{
+			CurrentVersion: "0.1.0",
+			Endpoint:       srv.URL,
+		}),
+		AutoCheckUpdates:    true,
+		UpdateCheckDelay:    10 * time.Millisecond,
+		UpdateCheckInterval: time.Hour,
+	})
+
+	evs.WaitFor(t, "update:checked", 1)
+	if hits.Load() != 1 {
+		t.Fatalf("expected 1 auto-check request, got %d", hits.Load())
+	}
+	cached := c.Update().GetUpdateStatus()
+	if cached == nil || !cached.HasUpdate || cached.LatestVersion != "0.3.0" {
+		t.Fatalf("unexpected auto-checked status: %+v", cached)
+	}
+}
+
+func TestUpdateService_AutoCheckDisabledBySetting(t *testing.T) {
+	var hits atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hits.Add(1)
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"tag_name":"v0.3.0"}`))
+	}))
+	defer srv.Close()
+
+	tempDir := t.TempDir()
+	db, err := storage.OpenInMemory(tempDir)
+	if err != nil {
+		t.Fatalf("OpenInMemory: %v", err)
+	}
+	s := domain.DefaultAppSettings()
+	s.Startup.CheckUpdates = false
+	if _, err := storage.NewSettingsRepo(db).SaveSettings(context.Background(), s); err != nil {
+		t.Fatalf("SaveSettings: %v", err)
+	}
+
+	evs := &mockEvents{}
+	c, err := NewContainer(Config{
+		DataDir:   tempDir,
+		DB:        db,
+		Clipboard: newMockClipboard(),
+		Hotkeys:   newMockHotkey(),
+		Input:     &mockInput{win: &mockWindow{}},
+		System:    &mockSystem{accessibilityOK: true},
+		Events:    evs,
+		Window:    &mockWindow{},
+		UpdateChecker: updater.NewChecker(updater.Config{
+			CurrentVersion: "0.1.0",
+			Endpoint:       srv.URL,
+		}),
+		AutoCheckUpdates:    true,
+		UpdateCheckDelay:    10 * time.Millisecond,
+		UpdateCheckInterval: time.Hour,
+		DetectLanguage:      func() string { return "en" },
+	})
+	if err != nil {
+		t.Fatalf("NewContainer: %v", err)
+	}
+	if err := c.Start(context.Background()); err != nil {
+		t.Fatalf("Start: %v", err)
+	}
+	t.Cleanup(func() { _ = c.Close() })
+
+	time.Sleep(60 * time.Millisecond)
+	if hits.Load() != 0 {
+		t.Fatalf("expected 0 requests when Startup.CheckUpdates=false, got %d", hits.Load())
+	}
+	if got := c.Update().GetUpdateStatus(); got != nil {
+		t.Fatalf("expected nil status when auto-check disabled, got %+v", got)
 	}
 }

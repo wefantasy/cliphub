@@ -5,6 +5,7 @@ import * as ClipboardBinding from '@bindings/internal/service/clipboardservice'
 import * as CommandBinding from '@bindings/internal/service/commandservice'
 import * as SettingsBinding from '@bindings/internal/service/settingsservice'
 import * as WindowBinding from '@bindings/internal/service/windowservice'
+import * as UpdateBinding from '@bindings/internal/service/updateservice'
 import * as AppBinding from '@bindings/appservice'
 import type {
   AppSettings,
@@ -18,6 +19,7 @@ import type {
   FormField,
   ListItemsResult,
   PlatformInfo,
+  UpdateInfo,
 } from './types'
 
 export * from './types'
@@ -99,6 +101,11 @@ export const windowApi = {
 
 export const appApi = {
   version: () => AppBinding.Version() as Promise<string>,
+}
+
+export const updateApi = {
+  check: async () => (await UpdateBinding.CheckForUpdates()) as unknown as UpdateInfo,
+  status: async () => (await UpdateBinding.GetUpdateStatus()) as unknown as UpdateInfo | null,
 }
 
 /** Extracts a human readable message from a rejected binding call. */

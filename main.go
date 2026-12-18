@@ -105,7 +105,10 @@ func trayStringsForLanguage(lang string) trayStrings {
 func main() {
 	appService := &AppService{}
 
-	container, err := service.NewContainer(service.Config{})
+	container, err := service.NewContainer(service.Config{
+		AppVersion:       version,
+		AutoCheckUpdates: true,
+	})
 	if err != nil {
 		log.Fatalf("cliphub: initialize services: %v", err)
 	}
@@ -132,6 +135,7 @@ func main() {
 			application.NewService(container.Command()),
 			application.NewService(container.Settings()),
 			application.NewService(container.Window()),
+			application.NewService(container.Update()),
 		},
 		Assets: application.AssetOptions{
 			Handler: application.AssetFileServerFS(assets),

@@ -18,6 +18,7 @@ import (
 	"github.com/wefantasy/cliphub/internal/runner"
 	"github.com/wefantasy/cliphub/internal/storage"
 	"github.com/wefantasy/cliphub/internal/template"
+	"github.com/wefantasy/cliphub/internal/updater"
 )
 
 const (
@@ -27,8 +28,10 @@ const (
 	// defaultActivateTimeout bounds how long restoring focus to the previous app may take.
 	defaultActivateTimeout = 600 * time.Millisecond
 	defaultRewriteTTL      = 2 * time.Second
-	defaultPruneMaxLogs    = 500
-	defaultPruneLogDays    = 30
+	defaultPruneMaxLogs       = 500
+	defaultPruneLogDays       = 30
+	defaultUpdateCheckDelay   = 5 * time.Second
+	defaultUpdateCheckInterval = 24 * time.Hour
 )
 
 // EventEmitter abstracts Wails v3 event broadcasting so services can be tested headlessly.
@@ -65,6 +68,14 @@ type Config struct {
 	// DetectLanguage returns the UI language to persist on first launch.
 	// Nil uses platform.SystemLanguage (OS UI language).
 	DetectLanguage func() string
+	// AppVersion is the running application version passed to the update checker.
+	AppVersion string
+	// UpdateChecker overrides the GitHub Releases checker (primarily for tests).
+	UpdateChecker *updater.Checker
+	// AutoCheckUpdates enables background startup/periodic update checks when Startup.CheckUpdates is true.
+	AutoCheckUpdates    bool
+	UpdateCheckDelay    time.Duration
+	UpdateCheckInterval time.Duration
 }
 
 // Container wires persistence, platform providers, core engines, and Wails-bound services.
@@ -90,6 +101,16 @@ type Container struct {
 	commandSvc   *CommandService
 	settingsSvc  *SettingsService
 	windowSvc    *WindowService
+	updateSvc    *UpdateService
+
+	updateChecker       *updater.Checker
+	autoCheckUpdates    bool
+	updateCheckDelay    time.Duration
+	updateCheckInterval time.Duration
+	updateMu            sync.RWMutex
+	lastUpdate          *UpdateInfo
+	updateCancel        context.CancelFunc
+	updateWg            sync.WaitGroup
 
 	mu                sync.RWMutex
 	events            EventEmitter
@@ -170,21 +191,38 @@ func NewContainer(cfg Config) (*Container, error) {
 		pruneInterval = defaultPruneInterval
 	}
 
+	updateChecker := cfg.UpdateChecker
+	if updateChecker == nil {
+		updateChecker = updater.NewChecker(updater.Config{CurrentVersion: cfg.AppVersion})
+	}
+	updateDelay := cfg.UpdateCheckDelay
+	if updateDelay <= 0 {
+		updateDelay = defaultUpdateCheckDelay
+	}
+	updateInterval := cfg.UpdateCheckInterval
+	if updateInterval <= 0 {
+		updateInterval = defaultUpdateCheckInterval
+	}
+
 	c := &Container{
-		db:            db,
-		ownsDB:        ownsDB,
-		blobs:         blobs,
-		clipRepo:      storage.NewClipboardRepo(db, blobs),
-		cmdRepo:       storage.NewCommandRepo(db),
-		logRepo:       storage.NewLogRepo(db),
-		settingsRepo:  storage.NewSettingsRepo(db),
-		clipboardProv: clipProv,
-		hotkeyProv:    hkProv,
-		inputProv:     inpProv,
-		systemProv:    sysProv,
-		events:        cfg.Events,
-		window:        cfg.Window,
-		pruneInterval: pruneInterval,
+		db:                  db,
+		ownsDB:              ownsDB,
+		blobs:               blobs,
+		clipRepo:            storage.NewClipboardRepo(db, blobs),
+		cmdRepo:             storage.NewCommandRepo(db),
+		logRepo:             storage.NewLogRepo(db),
+		settingsRepo:        storage.NewSettingsRepo(db),
+		clipboardProv:       clipProv,
+		hotkeyProv:          hkProv,
+		inputProv:           inpProv,
+		systemProv:          sysProv,
+		events:              cfg.Events,
+		window:              cfg.Window,
+		pruneInterval:       pruneInterval,
+		updateChecker:       updateChecker,
+		autoCheckUpdates:    cfg.AutoCheckUpdates,
+		updateCheckDelay:    updateDelay,
+		updateCheckInterval: updateInterval,
 	}
 
 	detectLang := cfg.DetectLanguage
@@ -248,6 +286,7 @@ func NewContainer(cfg Config) (*Container, error) {
 	c.commandSvc = &CommandService{c: c}
 	c.settingsSvc = &SettingsService{c: c}
 	c.windowSvc = &WindowService{c: c}
+	c.updateSvc = &UpdateService{c: c}
 
 	return c, nil
 }
@@ -295,6 +334,7 @@ func (c *Container) Start(ctx context.Context) error {
 
 	c.PruneExpired(ctx)
 	c.startPruneLoop(ctx)
+	c.startUpdateLoop(ctx)
 	return nil
 }
 
@@ -304,6 +344,7 @@ func (c *Container) Close() error {
 	var closeErr error
 	c.closeOnce.Do(func() {
 		c.stopPruneLoop()
+		c.stopUpdateLoop()
 
 		c.UnregisterAppHotkeys()
 		if c.autoEngine != nil {
@@ -347,6 +388,9 @@ func (c *Container) Settings() *SettingsService { return c.settingsSvc }
 
 // Window returns the Wails-bound WindowService.
 func (c *Container) Window() *WindowService { return c.windowSvc }
+
+// Update returns the Wails-bound UpdateService.
+func (c *Container) Update() *UpdateService { return c.updateSvc }
 
 // ClipboardEngine returns the underlying clipboard watcher/manager service.
 func (c *Container) ClipboardEngine() *clipboard.Service { return c.clipSvc }
@@ -763,6 +807,93 @@ func (c *Container) stopPruneLoop() {
 		c.pruneCancel = nil
 	}
 	c.pruneWg.Wait()
+}
+
+func (c *Container) checkForUpdates(ctx context.Context) (*UpdateInfo, error) {
+	info, err := c.updateChecker.Check(ctx)
+	if err != nil {
+		return nil, err
+	}
+	res := &UpdateInfo{
+		CurrentVersion: info.CurrentVersion,
+		LatestVersion:  info.LatestVersion,
+		HasUpdate:      info.HasUpdate,
+		ReleaseName:    info.ReleaseName,
+		ReleaseURL:     info.ReleaseURL,
+		ReleaseNotes:   info.ReleaseNotes,
+		PublishedAt:    info.PublishedAt,
+		CheckedAt:      info.CheckedAt.UTC().Format(time.RFC3339),
+	}
+	c.updateMu.Lock()
+	cp := *res
+	c.lastUpdate = &cp
+	c.updateMu.Unlock()
+
+	c.emitEvent("update:checked", *res)
+	ret := *res
+	return &ret, nil
+}
+
+func (c *Container) getUpdateStatus() *UpdateInfo {
+	c.updateMu.RLock()
+	defer c.updateMu.RUnlock()
+	if c.lastUpdate == nil {
+		return nil
+	}
+	cp := *c.lastUpdate
+	return &cp
+}
+
+func (c *Container) startUpdateLoop(ctx context.Context) {
+	c.stopUpdateLoop()
+	if !c.autoCheckUpdates || c.updateChecker == nil {
+		return
+	}
+	loopCtx, cancel := context.WithCancel(ctx)
+	c.updateCancel = cancel
+	c.updateWg.Add(1)
+	go func() {
+		defer c.updateWg.Done()
+
+		timer := time.NewTimer(c.updateCheckDelay)
+		select {
+		case <-loopCtx.Done():
+			timer.Stop()
+			return
+		case <-timer.C:
+		}
+
+		if c.getUpdateStatus() == nil {
+			if settings, err := c.settingsRepo.GetSettings(loopCtx); err == nil && settings.Startup.CheckUpdates {
+				if _, err := c.checkForUpdates(loopCtx); err != nil && loopCtx.Err() == nil {
+					log.Printf("cliphub: check updates: %v", err)
+				}
+			}
+		}
+
+		ticker := time.NewTicker(c.updateCheckInterval)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-loopCtx.Done():
+				return
+			case <-ticker.C:
+				if settings, err := c.settingsRepo.GetSettings(loopCtx); err == nil && settings.Startup.CheckUpdates {
+					if _, err := c.checkForUpdates(loopCtx); err != nil && loopCtx.Err() == nil {
+						log.Printf("cliphub: check updates: %v", err)
+					}
+				}
+			}
+		}
+	}()
+}
+
+func (c *Container) stopUpdateLoop() {
+	if c.updateCancel != nil {
+		c.updateCancel()
+		c.updateCancel = nil
+	}
+	c.updateWg.Wait()
 }
 
 func extractPlainTextFromPayload(p *platform.ClipboardPayload) string {
