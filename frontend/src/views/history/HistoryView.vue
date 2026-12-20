@@ -34,6 +34,7 @@ onBackendEvent('clipboard:captured', (item) => history.onCaptured(item))
 onBackendEvent('clipboard:current_changed', (hash) => history.onCurrentChanged(hash))
 onBackendEvent('clipboard:deleted', (id) => history.onDeleted(id))
 onBackendEvent('clipboard:cleared', () => history.onCleared())
+onBackendEvent('clipboard:stack_changed', (items) => history.onStackChanged(items ?? []))
 
 // ----- filters → reload -----
 watch(

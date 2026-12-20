@@ -72,6 +72,8 @@ export default {
     toggleCommandPaletteHint: 'Opens ClipHub on the Commands screen.',
     pasteAsPlainText: 'Paste as plain text',
     pasteAsPlainTextHint: 'Strips formatting from the current clipboard and pastes it.',
+    popPasteQueue: 'Pop & paste next from queue',
+    popPasteQueueHint: 'Pop the next item from the paste queue, paste it into the active app, and update clipboard history.',
     toggleIncognito: 'Toggle incognito',
     toggleIncognitoHint: 'Pause or resume clipboard recording.',
     duplicate: 'Same combination as: {names}',

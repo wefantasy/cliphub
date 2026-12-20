@@ -325,9 +325,17 @@ html.command-dragging * {
   animation: drag-pickup 150ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
+.queue-row-dragging {
+  transition: transform 180ms cubic-bezier(0.22, 1, 0.36, 1);
+  will-change: transform;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .animate-drop-pop,
   .animate-drag-pickup {
     animation: none;
+  }
+  .queue-row-dragging {
+    transition: none;
   }
 }

@@ -49,10 +49,14 @@ export const clipboardApi = {
   clearHistory: (keepPinned: boolean, keepFavorites: boolean) =>
     ClipboardBinding.ClearHistory(keepPinned, keepFavorites) as Promise<void>,
   stats: async () => (await ClipboardBinding.GetStats()) as unknown as ClipboardStats | null,
-  // Paste stack (sequential paste queue)
+  // Paste queue (sequential FIFO paste queue)
   enqueueStack: async (ids: string[]) => arr((await ClipboardBinding.EnqueueStack(ids)) as any) as ClipboardItem[],
   getStack: async () => arr((await ClipboardBinding.GetStack()) as any) as ClipboardItem[],
   popAndPasteStack: async () => (await ClipboardBinding.PopAndPasteStack()) as unknown as ClipboardItem | null,
+  reverseStack: async () => arr((await ClipboardBinding.ReverseStack()) as any) as ClipboardItem[],
+  moveStackItem: async (fromIndex: number, toIndex: number) =>
+    arr((await ClipboardBinding.MoveStackItem(fromIndex, toIndex)) as any) as ClipboardItem[],
+  removeStackItem: async (index: number) => arr((await ClipboardBinding.RemoveStackItem(index)) as any) as ClipboardItem[],
   clearStack: () => ClipboardBinding.ClearStack() as Promise<void>,
   mergeAndPaste: (ids: string[], separator: string) => ClipboardBinding.MergeAndPaste(ids, separator) as Promise<void>,
   // Incognito & live state

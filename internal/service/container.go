@@ -272,6 +272,13 @@ func NewContainer(cfg Config) (*Container, error) {
 		c.emitEvent("clipboard:current_changed", hash)
 	})
 
+	c.clipSvc.OnStackChanged(func(items []domain.ClipboardItem) {
+		if items == nil {
+			items = []domain.ClipboardItem{}
+		}
+		c.emitEvent("clipboard:stack_changed", items)
+	})
+
 	c.clipSvc.OnIncognitoChanged(func(enabled bool) {
 		c.emitEvent("incognito:changed", enabled)
 		c.mu.RLock()
@@ -609,6 +616,11 @@ func (c *Container) SyncAppHotkeys(hotkeys domain.HotkeySettings) error {
 			fn:    c.onPasteAsPlainTextHotkey,
 		},
 		{
+			id:    "app:pop_paste_queue",
+			combo: strings.TrimSpace(hotkeys.PopPasteQueue),
+			fn:    c.onPopPasteQueueHotkey,
+		},
+		{
 			id:    "app:toggle_incognito",
 			combo: strings.TrimSpace(hotkeys.ToggleIncognito),
 			fn:    func() { c.clipSvc.ToggleIncognito() },
@@ -665,6 +677,10 @@ func (c *Container) onToggleCommandPaletteHotkey() {
 	c.rememberFrontApp()
 	c.ShowWindow()
 	c.emitEvent("navigate:tab", "commands")
+}
+
+func (c *Container) onPopPasteQueueHotkey() {
+	_, _ = c.clipboardSvc.PopAndPasteStack()
 }
 
 func (c *Container) onPasteAsPlainTextHotkey() {

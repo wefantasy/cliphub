@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"image"
 	"image/color"
 	"image/jpeg"
@@ -141,6 +142,9 @@ func (r *mockRepo) Save(ctx context.Context, item *domain.ClipboardItem, dedupli
 	if deduplicate {
 		for _, id := range r.order {
 			existing := r.items[id]
+			if existing == nil {
+				continue
+			}
 			if existing.ContentHash == item.ContentHash {
 				existing.UpdatedAt = item.UpdatedAt
 				existing.UseCount++
@@ -150,8 +154,11 @@ func (r *mockRepo) Save(ctx context.Context, item *domain.ClipboardItem, dedupli
 		}
 	}
 	cp := *item
-	r.items[item.ID] = &cp
-	r.order = append(r.order, item.ID)
+	if cp.ID == "" {
+		cp.ID = fmt.Sprintf("mock-%d", len(r.order)+1)
+	}
+	r.items[cp.ID] = &cp
+	r.order = append(r.order, cp.ID)
 	ret := cp
 	return &ret, nil
 }
@@ -171,7 +178,10 @@ func (r *mockRepo) IncrementUseCount(ctx context.Context, id string) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if it, ok := r.items[id]; ok {
+		now := time.Now().UTC()
 		it.UseCount++
+		it.LastUsedAt = &now
+		it.UpdatedAt = now
 	}
 	return nil
 }
@@ -641,6 +651,116 @@ func TestServicePasteStackAndMergeAndPaste(t *testing.T) {
 	cur, _ := cb.ReadAll(ctx)
 	if cur.Text != "prior-clipboard" {
 		t.Fatalf("expected clipboard restored to 'prior-clipboard', got %q", cur.Text)
+	}
+}
+
+func TestServicePasteQueueOrderRemoveAndHistoryUpdate(t *testing.T) {
+	cb := newMockClipboard()
+	inp := &mockInputProvider{}
+	repo := newMockRepo()
+
+	svc := NewService(Config{
+		Clipboard: cb,
+		Input:     inp,
+		Repo:      repo,
+	})
+	settings := domain.DefaultAppSettings()
+	settings.Paste.SimulatePasteDelayMs = 0
+	settings.Paste.RestoreDelayMs = 0
+	settings.Paste.RestoreClipboardAfterPaste = false
+	svc.UpdateSettings(settings)
+
+	var stackUpdates [][]domain.ClipboardItem
+	svc.OnStackChanged(func(items []domain.ClipboardItem) {
+		stackUpdates = append(stackUpdates, items)
+	})
+	var captured []domain.ClipboardItem
+	svc.OnItemCaptured(func(item domain.ClipboardItem) {
+		captured = append(captured, item)
+	})
+
+	ctx := context.Background()
+	base := time.Now().UTC().Add(-time.Minute)
+	itemA, _ := repo.Save(ctx, &domain.ClipboardItem{ID: "a", ContentType: domain.ContentTypeText, TextContent: "A", ContentHash: "ha", CreatedAt: base, UpdatedAt: base}, false)
+	itemB, _ := repo.Save(ctx, &domain.ClipboardItem{ID: "b", ContentType: domain.ContentTypeText, TextContent: "B", ContentHash: "hb", CreatedAt: base, UpdatedAt: base}, false)
+	itemC, _ := repo.Save(ctx, &domain.ClipboardItem{ID: "c", ContentType: domain.ContentTypeText, TextContent: "C", ContentHash: "hc", CreatedAt: base, UpdatedAt: base}, false)
+
+	// Enqueue with duplicate ID ("a", "b", "a", "c") to verify index-based operations.
+	_, err := svc.EnqueueStack(ctx, []string{itemA.ID, itemB.ID, itemA.ID, itemC.ID})
+	if err != nil {
+		t.Fatalf("EnqueueStack failed: %v", err)
+	}
+
+	// ReverseStack: [c, a, b, a]
+	rev := svc.ReverseStack()
+	if len(rev) != 4 || rev[0].ID != "c" || rev[1].ID != "a" || rev[2].ID != "b" || rev[3].ID != "a" {
+		t.Fatalf("unexpected ReverseStack order: %+v", rev)
+	}
+
+	// MoveStackItem forward (0 -> 2): [a, b, c, a]
+	moved, err := svc.MoveStackItem(0, 2)
+	if err != nil {
+		t.Fatalf("MoveStackItem forward failed: %v", err)
+	}
+	if moved[0].ID != "a" || moved[1].ID != "b" || moved[2].ID != "c" || moved[3].ID != "a" {
+		t.Fatalf("unexpected MoveStackItem(0, 2): %+v", moved)
+	}
+
+	// MoveStackItem backward (3 -> 1): [a, a, b, c]
+	moved, err = svc.MoveStackItem(3, 1)
+	if err != nil {
+		t.Fatalf("MoveStackItem backward failed: %v", err)
+	}
+	if moved[0].ID != "a" || moved[1].ID != "a" || moved[2].ID != "b" || moved[3].ID != "c" {
+		t.Fatalf("unexpected MoveStackItem(3, 1): %+v", moved)
+	}
+
+	// Out-of-range MoveStackItem returns error.
+	if _, err := svc.MoveStackItem(-1, 0); err == nil {
+		t.Fatal("expected error for negative fromIndex")
+	}
+	if _, err := svc.MoveStackItem(0, 10); err == nil {
+		t.Fatal("expected error for out-of-range toIndex")
+	}
+
+	// RemoveStackItem removes specific duplicate index (index 1 -> [a, b, c]).
+	rem, err := svc.RemoveStackItem(1)
+	if err != nil {
+		t.Fatalf("RemoveStackItem failed: %v", err)
+	}
+	if len(rem) != 3 || rem[0].ID != "a" || rem[1].ID != "b" || rem[2].ID != "c" {
+		t.Fatalf("unexpected RemoveStackItem(1): %+v", rem)
+	}
+	if _, err := svc.RemoveStackItem(99); err == nil {
+		t.Fatal("expected error for out-of-range RemoveStackItem")
+	}
+
+	// PopAndPasteStack updates existing item history & emits OnItemCaptured.
+	popped, err := svc.PopAndPasteStack(ctx)
+	if err != nil || popped == nil || popped.ID != "a" {
+		t.Fatalf("PopAndPasteStack(a): popped=%+v err=%v", popped, err)
+	}
+	if popped.UseCount != 1 || !popped.UpdatedAt.After(base) {
+		t.Fatalf("expected UseCount=1 and updated timestamp, got use=%d updated=%v", popped.UseCount, popped.UpdatedAt)
+	}
+	if len(captured) != 1 || captured[0].ID != "a" {
+		t.Fatalf("expected OnItemCaptured for a, got %+v", captured)
+	}
+
+	// Simulate item "b" deleted from repo after being queued; popping re-saves & emits OnItemCaptured.
+	repo.mu.Lock()
+	delete(repo.items, "b")
+	repo.mu.Unlock()
+
+	poppedB, err := svc.PopAndPasteStack(ctx)
+	if err != nil || poppedB == nil || poppedB.TextContent != "B" {
+		t.Fatalf("PopAndPasteStack(deleted b): popped=%+v err=%v", poppedB, err)
+	}
+	if len(captured) != 2 || captured[1].TextContent != "B" || captured[1].UseCount != 1 {
+		t.Fatalf("expected re-saved item B captured, got %+v", captured)
+	}
+	if len(stackUpdates) < 6 {
+		t.Fatalf("expected OnStackChanged notifications, got %d", len(stackUpdates))
 	}
 }
 

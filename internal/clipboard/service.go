@@ -99,6 +99,7 @@ type Service struct {
 	captureListeners   []func(item domain.ClipboardItem)
 	incognitoListeners []func(enabled bool)
 	currentListeners   []func(hash string)
+	stackListeners     []func(items []domain.ClipboardItem)
 }
 
 // NewService constructs a clipboard Service with the provided dependencies.
@@ -238,6 +239,16 @@ func (s *Service) OnCurrentChanged(fn func(hash string)) {
 	}
 	s.cbMu.Lock()
 	s.currentListeners = append(s.currentListeners, fn)
+	s.cbMu.Unlock()
+}
+
+// OnStackChanged registers a callback invoked whenever the paste queue changes.
+func (s *Service) OnStackChanged(fn func(items []domain.ClipboardItem)) {
+	if fn == nil {
+		return
+	}
+	s.cbMu.Lock()
+	s.stackListeners = append(s.stackListeners, fn)
 	s.cbMu.Unlock()
 }
 
@@ -671,6 +682,18 @@ func (s *Service) notifyCurrentChanged(hash string) {
 	}
 }
 
+func (s *Service) notifyStackChanged(items []domain.ClipboardItem) {
+	s.cbMu.RLock()
+	listeners := append([]func([]domain.ClipboardItem){}, s.stackListeners...)
+	s.cbMu.RUnlock()
+
+	for _, fn := range listeners {
+		cp := make([]domain.ClipboardItem, len(items))
+		copy(cp, items)
+		fn(cp)
+	}
+}
+
 func isPayloadEmpty(p *platform.ClipboardPayload) bool {
 	return p == nil || (p.Text == "" && p.HTML == "" && p.RTF == "" && len(p.Image) == 0 && len(p.Files) == 0)
 }
@@ -949,11 +972,12 @@ func (s *Service) EnqueueStack(ctx context.Context, ids []string) ([]domain.Clip
 	snapshot := append([]domain.ClipboardItem(nil), s.stack...)
 	s.stackMu.Unlock()
 
+	s.notifyStackChanged(snapshot)
 	return snapshot, nil
 }
 
-// PopAndPasteStack pops the next item from the front of the paste stack and pastes it.
-// Returns (nil, nil) when the stack is empty.
+// PopAndPasteStack pops the next item from the front of the paste queue, pastes it,
+// and updates clipboard history. Returns (nil, nil) when the queue is empty.
 func (s *Service) PopAndPasteStack(ctx context.Context) (*domain.ClipboardItem, error) {
 	s.stackMu.Lock()
 	if len(s.stack) == 0 {
@@ -962,26 +986,135 @@ func (s *Service) PopAndPasteStack(ctx context.Context) (*domain.ClipboardItem, 
 	}
 	next := s.stack[0]
 	s.stack = append([]domain.ClipboardItem(nil), s.stack[1:]...)
+	snapshot := append([]domain.ClipboardItem(nil), s.stack...)
 	s.stackMu.Unlock()
 
-	if err := s.PasteItem(ctx, next.ID, false); err != nil {
+	s.notifyStackChanged(snapshot)
+
+	sourceItem := &next
+	var existing *domain.ClipboardItem
+	var useIDs []string
+	if s.repo != nil {
+		if found, err := s.repo.GetByID(ctx, next.ID); err == nil && found != nil {
+			existing = found
+			sourceItem = found
+			useIDs = []string{found.ID}
+		}
+	}
+
+	payload, err := s.buildPayloadFromItem(sourceItem, false)
+	if err != nil {
 		return nil, err
 	}
+	targetHash := sourceItem.ContentHash
+	if targetHash == "" {
+		targetHash = ComputeHash(payload)
+	}
+	if err := s.pastePayload(ctx, payload, useIDs, targetHash); err != nil {
+		return nil, err
+	}
+
+	if s.repo != nil {
+		if existing != nil {
+			if refreshed, err := s.repo.GetByID(ctx, existing.ID); err == nil && refreshed != nil {
+				s.notifyCaptured(*refreshed)
+				return refreshed, nil
+			}
+		} else {
+			now := time.Now().UTC()
+			settings := s.GetSettings()
+			reinsert := next
+			reinsert.ID = ""
+			reinsert.UseCount = 1
+			reinsert.CreatedAt = now
+			reinsert.UpdatedAt = now
+			reinsert.LastUsedAt = &now
+			if settings.Retention.MaxAgeDays > 0 {
+				exp := now.AddDate(0, 0, settings.Retention.MaxAgeDays)
+				reinsert.ExpiresAt = &exp
+			} else {
+				reinsert.ExpiresAt = nil
+			}
+			if saved, err := s.repo.Save(ctx, &reinsert, settings.Retention.Deduplicate); err == nil && saved != nil {
+				s.notifyCaptured(*saved)
+				return saved, nil
+			}
+		}
+	}
+
 	return &next, nil
 }
 
-// GetStack returns a copy of the items currently queued in the paste stack.
+// GetStack returns a copy of the items currently queued in the paste queue.
 func (s *Service) GetStack() []domain.ClipboardItem {
 	s.stackMu.Lock()
 	defer s.stackMu.Unlock()
 	return append([]domain.ClipboardItem(nil), s.stack...)
 }
 
-// ClearStack removes all items from the paste stack.
+// ReverseStack reverses the order of items in the paste queue and returns the updated snapshot.
+func (s *Service) ReverseStack() []domain.ClipboardItem {
+	s.stackMu.Lock()
+	for i, j := 0, len(s.stack)-1; i < j; i, j = i+1, j-1 {
+		s.stack[i], s.stack[j] = s.stack[j], s.stack[i]
+	}
+	snapshot := append([]domain.ClipboardItem(nil), s.stack...)
+	s.stackMu.Unlock()
+
+	s.notifyStackChanged(snapshot)
+	return snapshot
+}
+
+// MoveStackItem moves the item at fromIndex to toIndex within the paste queue.
+func (s *Service) MoveStackItem(fromIndex, toIndex int) ([]domain.ClipboardItem, error) {
+	s.stackMu.Lock()
+	n := len(s.stack)
+	if fromIndex < 0 || fromIndex >= n || toIndex < 0 || toIndex >= n {
+		s.stackMu.Unlock()
+		return nil, fmt.Errorf("paste queue index out of range (%d -> %d, len=%d)", fromIndex, toIndex, n)
+	}
+	if fromIndex != toIndex {
+		item := s.stack[fromIndex]
+		if fromIndex < toIndex {
+			copy(s.stack[fromIndex:toIndex], s.stack[fromIndex+1:toIndex+1])
+		} else {
+			copy(s.stack[toIndex+1:fromIndex+1], s.stack[toIndex:fromIndex])
+		}
+		s.stack[toIndex] = item
+	}
+	snapshot := append([]domain.ClipboardItem(nil), s.stack...)
+	s.stackMu.Unlock()
+
+	s.notifyStackChanged(snapshot)
+	return snapshot, nil
+}
+
+// RemoveStackItem removes the item at index from the paste queue.
+func (s *Service) RemoveStackItem(index int) ([]domain.ClipboardItem, error) {
+	s.stackMu.Lock()
+	n := len(s.stack)
+	if index < 0 || index >= n {
+		s.stackMu.Unlock()
+		return nil, fmt.Errorf("paste queue index out of range (%d, len=%d)", index, n)
+	}
+	next := make([]domain.ClipboardItem, 0, n-1)
+	next = append(next, s.stack[:index]...)
+	next = append(next, s.stack[index+1:]...)
+	s.stack = next
+	snapshot := append([]domain.ClipboardItem(nil), s.stack...)
+	s.stackMu.Unlock()
+
+	s.notifyStackChanged(snapshot)
+	return snapshot, nil
+}
+
+// ClearStack removes all items from the paste queue.
 func (s *Service) ClearStack() {
 	s.stackMu.Lock()
 	s.stack = nil
 	s.stackMu.Unlock()
+
+	s.notifyStackChanged(nil)
 }
 
 // MergeAndPaste joins the text of multiple history items with separator and pastes the result.

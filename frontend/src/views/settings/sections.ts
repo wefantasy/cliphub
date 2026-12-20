@@ -23,8 +23,9 @@ export const DEFAULT_APP_HOTKEYS = {
   toggleWindow: 'Alt+X',
   toggleCommandPalette: 'Alt+Shift+V',
   pasteAsPlainText: 'Ctrl+Shift+V',
+  popPasteQueue: '',
   toggleIncognito: '',
 } as const
 
 export type AppHotkeyId = keyof typeof DEFAULT_APP_HOTKEYS
-export const APP_HOTKEY_IDS: AppHotkeyId[] = ['toggleWindow', 'toggleCommandPalette', 'pasteAsPlainText', 'toggleIncognito']
+export const APP_HOTKEY_IDS: AppHotkeyId[] = ['toggleWindow', 'toggleCommandPalette', 'pasteAsPlainText', 'popPasteQueue', 'toggleIncognito']

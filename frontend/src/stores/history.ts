@@ -454,7 +454,11 @@ export const useHistoryStore = defineStore('history', () => {
     }
   }
 
-  // ----- paste stack -----
+  // ----- paste queue -----
+
+  function onStackChanged(next: ClipboardItem[]) {
+    stack.value = next ?? []
+  }
 
   async function loadStack() {
     try {
@@ -464,7 +468,7 @@ export const useHistoryStore = defineStore('history', () => {
     }
   }
 
-  /** Appends to the paste stack; returns the new stack length or -1 on error. */
+  /** Appends to the paste queue; returns the new queue length or -1 on error. */
   async function enqueue(ids: string[]): Promise<number> {
     if (!ids.length) return -1
     try {
@@ -476,16 +480,64 @@ export const useHistoryStore = defineStore('history', () => {
     }
   }
 
-  /** Pops & pastes the next stack item; returns false when the stack was empty or on error. */
+  /** Pops & pastes the next queue item; returns false when the queue was empty or on error. */
   async function popAndPaste(): Promise<boolean> {
     try {
       const popped = await clipboardApi.popAndPasteStack()
-      if (popped?.id) markUsed(popped.id)
+      if (popped?.id) onCaptured(popped)
       await loadStack()
       return popped != null
     } catch (e) {
       ui.error(errorMessage(e))
       await loadStack()
+      return false
+    }
+  }
+
+  async function reverseStack(): Promise<boolean> {
+    if (stack.value.length < 2) return false
+    const prev = stack.value.slice()
+    stack.value = prev.slice().reverse()
+    try {
+      stack.value = await clipboardApi.reverseStack()
+      return true
+    } catch (e) {
+      stack.value = prev
+      ui.error(errorMessage(e))
+      return false
+    }
+  }
+
+  async function moveStackItem(fromIndex: number, toIndex: number): Promise<boolean> {
+    const n = stack.value.length
+    if (fromIndex === toIndex || fromIndex < 0 || fromIndex >= n || toIndex < 0 || toIndex >= n) return false
+    const prev = stack.value.slice()
+    const next = prev.slice()
+    const [moved] = next.splice(fromIndex, 1)
+    next.splice(toIndex, 0, moved)
+    stack.value = next
+    try {
+      stack.value = await clipboardApi.moveStackItem(fromIndex, toIndex)
+      return true
+    } catch (e) {
+      stack.value = prev
+      ui.error(errorMessage(e))
+      return false
+    }
+  }
+
+  async function removeStackItem(index: number): Promise<boolean> {
+    if (index < 0 || index >= stack.value.length) return false
+    const prev = stack.value.slice()
+    const next = prev.slice()
+    next.splice(index, 1)
+    stack.value = next
+    try {
+      stack.value = await clipboardApi.removeStackItem(index)
+      return true
+    } catch (e) {
+      stack.value = prev
+      ui.error(errorMessage(e))
       return false
     }
   }
@@ -548,8 +600,12 @@ export const useHistoryStore = defineStore('history', () => {
     ensureThumbnail,
     ensureFullImage,
     loadStack,
+    onStackChanged,
     enqueue,
     popAndPaste,
+    reverseStack,
+    moveStackItem,
+    removeStackItem,
     clearStack,
   }
 })

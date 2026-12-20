@@ -80,7 +80,7 @@ func trayStringsForLanguage(lang string) trayStrings {
 		return trayStrings{
 			showWindow:       "显示 ClipHub",
 			incognito:        "无痕模式",
-			popStack:         "弹出并粘贴栈顶",
+			popStack:         "弹出并粘贴队首",
 			settings:         "偏好设置...",
 			quit:             "退出",
 			labelNormal:      "ClipHub",
@@ -92,7 +92,7 @@ func trayStringsForLanguage(lang string) trayStrings {
 	return trayStrings{
 		showWindow:       "Show ClipHub",
 		incognito:        "Incognito Mode",
-		popStack:         "Pop Paste Stack",
+		popStack:         "Pop Paste Queue",
 		settings:         "Settings...",
 		quit:             "Quit",
 		labelNormal:      "ClipHub",

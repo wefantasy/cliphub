@@ -70,6 +70,8 @@ export default {
     toggleCommandPaletteHint: '打开 ClipHub 并进入命令页面。',
     pasteAsPlainText: '粘贴为纯文本',
     pasteAsPlainTextHint: '去除当前剪贴板内容的格式后粘贴。',
+    popPasteQueue: '弹出并粘贴队列下一项',
+    popPasteQueueHint: '依次弹出粘贴队列队首条目并粘贴到当前应用，同时更新到剪贴板历史。',
     toggleIncognito: '切换无痕模式',
     toggleIncognitoHint: '暂停或恢复剪贴板记录。',
     duplicate: '与以下项的组合键相同：{names}',

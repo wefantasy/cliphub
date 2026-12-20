@@ -25,6 +25,7 @@ type HotkeySettings struct {
 	ToggleWindow         string   `json:"toggleWindow"`
 	ToggleCommandPalette string   `json:"toggleCommandPalette"`
 	PasteAsPlainText     string   `json:"pasteAsPlainText"`
+	PopPasteQueue        string   `json:"popPasteQueue"`
 	ToggleIncognito      string   `json:"toggleIncognito"`
 	QuickPasteSlots      []string `json:"quickPasteSlots,omitempty"`
 }
@@ -102,6 +103,7 @@ func DefaultAppSettings() AppSettings {
 			ToggleWindow:         "Alt+X",
 			ToggleCommandPalette: "Alt+Shift+V",
 			PasteAsPlainText:     "Ctrl+Shift+V",
+			PopPasteQueue:        "",
 			ToggleIncognito:      "",
 		},
 		Retention: RetentionSettings{

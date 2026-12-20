@@ -1406,3 +1406,95 @@ func TestUpdateService_AutoCheckDisabledBySetting(t *testing.T) {
 		t.Fatalf("expected nil status when auto-check disabled, got %+v", got)
 	}
 }
+
+func TestPasteQueueServiceOperationsAndGlobalHotkey(t *testing.T) {
+	h := newTestHarness(t)
+	setSvc := h.container.Settings()
+	clipSvc := h.container.Clipboard()
+
+	// Configure CopyOnly=false (PasteAndHide) so SimulatePaste runs, and bind PopPasteQueue hotkey.
+	cfg, err := setSvc.GetSettings()
+	if err != nil {
+		t.Fatalf("GetSettings: %v", err)
+	}
+	cfg.Paste.DefaultBehavior = domain.PasteAndHide
+	cfg.Paste.RestoreClipboardAfterPaste = false
+	cfg.Paste.SimulatePasteDelayMs = 0
+	cfg.Hotkeys.PopPasteQueue = "Ctrl+Shift+Q"
+	if _, err := setSvc.SaveSettings(*cfg); err != nil {
+		t.Fatalf("SaveSettings: %v", err)
+	}
+
+	old := time.Now().UTC().Add(-2 * time.Minute)
+	item1, err := h.container.clipRepo.Save(context.Background(), domain.ClipboardItem{
+		ID:          "q1",
+		ContentType: domain.ContentTypeText,
+		TextContent: "queue-one",
+		ContentHash: "qh1",
+		CreatedAt:   old,
+		UpdatedAt:   old,
+	}, false)
+	if err != nil {
+		t.Fatalf("Save q1: %v", err)
+	}
+	item2, err := h.container.clipRepo.Save(context.Background(), domain.ClipboardItem{
+		ID:          "q2",
+		ContentType: domain.ContentTypeText,
+		TextContent: "queue-two",
+		ContentHash: "qh2",
+		CreatedAt:   old,
+		UpdatedAt:   old,
+	}, false)
+	if err != nil {
+		t.Fatalf("Save q2: %v", err)
+	}
+
+	if _, err := clipSvc.EnqueueStack([]string{item1.ID, item2.ID}); err != nil {
+		t.Fatalf("EnqueueStack: %v", err)
+	}
+
+	rev, err := clipSvc.ReverseStack()
+	if err != nil || len(rev) != 2 || rev[0].ID != item2.ID || rev[1].ID != item1.ID {
+		t.Fatalf("ReverseStack = %+v, err=%v", rev, err)
+	}
+
+	moved, err := clipSvc.MoveStackItem(1, 0)
+	if err != nil || len(moved) != 2 || moved[0].ID != item1.ID || moved[1].ID != item2.ID {
+		t.Fatalf("MoveStackItem = %+v, err=%v", moved, err)
+	}
+
+	rem, err := clipSvc.RemoveStackItem(1)
+	if err != nil || len(rem) != 1 || rem[0].ID != item1.ID {
+		t.Fatalf("RemoveStackItem = %+v, err=%v", rem, err)
+	}
+
+	// Trigger the registered global hotkey to pop and paste q1.
+	h.win.Show()
+	if !h.hotkeys.Trigger("app:pop_paste_queue") {
+		t.Fatal("expected app:pop_paste_queue hotkey to be registered")
+	}
+
+	if h.win.IsVisible() {
+		t.Fatal("expected window hidden before pasting via hotkey")
+	}
+	if lastW, ok := h.clip.LastWrite(); !ok || lastW.Text != "queue-one" {
+		t.Fatalf("expected clipboard write 'queue-one', got %+v (ok=%v)", lastW, ok)
+	}
+	if got := len(h.input.PasteStates()); got != 1 {
+		t.Fatalf("expected 1 simulated paste, got %d", got)
+	}
+	if rem, _ := clipSvc.GetStack(); len(rem) != 0 {
+		t.Fatalf("expected empty queue after pop, got %d", len(rem))
+	}
+
+	// Verify DB history was updated and events emitted.
+	updated, err := clipSvc.GetItem(item1.ID)
+	if err != nil {
+		t.Fatalf("GetItem(q1): %v", err)
+	}
+	if updated.UseCount != 1 || !updated.UpdatedAt.After(old) {
+		t.Fatalf("expected q1 UseCount=1 and UpdatedAt bumped, got use=%d updated=%v", updated.UseCount, updated.UpdatedAt)
+	}
+	h.events.WaitFor(t, "clipboard:stack_changed", 1)
+	h.events.WaitFor(t, "clipboard:captured", 1)
+}

@@ -11,6 +11,7 @@ export interface BackendEvents {
   /** Item id deleted. */
   'clipboard:deleted': string
   'clipboard:cleared': undefined
+  'clipboard:stack_changed': ClipboardItem[]
   'incognito:changed': boolean
   /** Tray "Settings..." or command-palette hotkey asks the UI to switch tab. */
   'navigate:tab': TabId

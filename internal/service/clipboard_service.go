@@ -214,13 +214,46 @@ func (s *ClipboardService) GetStack() ([]domain.ClipboardItem, error) {
 	return items, nil
 }
 
-// PopAndPasteStack pops the next item from the paste stack and pastes it into the foreground app.
+// PopAndPasteStack pops the next item from the paste queue and pastes it into the foreground app.
 func (s *ClipboardService) PopAndPasteStack() (*domain.ClipboardItem, error) {
 	s.c.hideWindowBeforePaste()
 	return s.c.clipSvc.PopAndPasteStack(context.Background())
 }
 
-// ClearStack empties the sequential paste stack.
+// ReverseStack reverses the order of items in the paste queue.
+func (s *ClipboardService) ReverseStack() ([]domain.ClipboardItem, error) {
+	items := s.c.clipSvc.ReverseStack()
+	if items == nil {
+		items = []domain.ClipboardItem{}
+	}
+	return items, nil
+}
+
+// MoveStackItem moves the item at fromIndex to toIndex within the paste queue.
+func (s *ClipboardService) MoveStackItem(fromIndex int, toIndex int) ([]domain.ClipboardItem, error) {
+	items, err := s.c.clipSvc.MoveStackItem(fromIndex, toIndex)
+	if err != nil {
+		return nil, err
+	}
+	if items == nil {
+		items = []domain.ClipboardItem{}
+	}
+	return items, nil
+}
+
+// RemoveStackItem removes the item at index from the paste queue.
+func (s *ClipboardService) RemoveStackItem(index int) ([]domain.ClipboardItem, error) {
+	items, err := s.c.clipSvc.RemoveStackItem(index)
+	if err != nil {
+		return nil, err
+	}
+	if items == nil {
+		items = []domain.ClipboardItem{}
+	}
+	return items, nil
+}
+
+// ClearStack empties the sequential paste queue.
 func (s *ClipboardService) ClearStack() error {
 	s.c.clipSvc.ClearStack()
 	return nil

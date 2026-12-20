@@ -226,6 +226,7 @@ export interface HotkeySettings {
   toggleWindow: string
   toggleCommandPalette: string
   pasteAsPlainText: string
+  popPasteQueue: string
   toggleIncognito: string
   quickPasteSlots?: string[] | null
 }
