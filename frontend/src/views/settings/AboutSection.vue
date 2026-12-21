@@ -201,6 +201,9 @@ const inAppShortcuts = computed(() => {
               <li>{{ t('settings.accessibility.step2') }}</li>
               <li>{{ t('settings.accessibility.step3') }}</li>
             </ol>
+            <p v-if="os === 'darwin' && !settingsStore.platform.accessibilityGranted" class="mt-2 text-xs text-warning">
+              {{ t('settings.accessibility.upgradeTip') }}
+            </p>
           </div>
           <div class="flex shrink-0 flex-wrap items-center justify-end gap-1.5">
             <button

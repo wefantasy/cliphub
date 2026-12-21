@@ -8,6 +8,29 @@ package platform
 
 #include <ApplicationServices/ApplicationServices.h>
 #include <CoreFoundation/CoreFoundation.h>
+#include <stdlib.h>
+
+static char *cliphubCopyMainBundleID(void) {
+	CFBundleRef bundle = CFBundleGetMainBundle();
+	if (bundle == NULL) {
+		return NULL;
+	}
+	CFStringRef bid = CFBundleGetIdentifier(bundle);
+	if (bid == NULL) {
+		return NULL;
+	}
+	CFIndex len = CFStringGetLength(bid);
+	CFIndex maxSize = CFStringGetMaximumSizeForEncoding(len, kCFStringEncodingUTF8) + 1;
+	char *buf = (char *)malloc((size_t)maxSize);
+	if (buf == NULL) {
+		return NULL;
+	}
+	if (!CFStringGetCString(bid, buf, maxSize, kCFStringEncodingUTF8)) {
+		free(buf);
+		return NULL;
+	}
+	return buf;
+}
 
 static int cliphubIsAccessibilityTrusted(void) {
 	return AXIsProcessTrusted() ? 1 : 0;
@@ -43,6 +66,8 @@ import (
 	"path/filepath"
 	"strings"
 	"sync/atomic"
+	"time"
+	"unsafe"
 )
 
 const (
@@ -163,6 +188,25 @@ func (p *DarwinSystemProvider) IsAccessibilityGranted(ctx context.Context) bool 
 	return C.cliphubIsAccessibilityTrusted() != 0
 }
 
+func currentDarwinBundleID() string {
+	cstr := C.cliphubCopyMainBundleID()
+	if cstr == nil {
+		return ""
+	}
+	defer C.free(unsafe.Pointer(cstr))
+	return strings.TrimSpace(C.GoString(cstr))
+}
+
+func (p *DarwinSystemProvider) resetAccessibilityTCC(ctx context.Context) {
+	bundleID := currentDarwinBundleID()
+	if bundleID == "" {
+		return
+	}
+	resetCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
+	defer cancel()
+	_ = exec.CommandContext(resetCtx, "/usr/bin/tccutil", "reset", "Accessibility", bundleID).Run()
+}
+
 func (p *DarwinSystemProvider) RequestAccessibility(ctx context.Context) bool {
 	if ctx.Err() != nil {
 		return false
@@ -170,6 +214,7 @@ func (p *DarwinSystemProvider) RequestAccessibility(ctx context.Context) bool {
 	if p.IsAccessibilityGranted(ctx) {
 		return true
 	}
+	p.resetAccessibilityTCC(ctx)
 	alreadyPrompted := p.prompted.Swap(true)
 	granted := C.cliphubRequestAccessibilityTrust() != 0
 	if !granted && alreadyPrompted {

@@ -202,6 +202,7 @@ export default {
     step1: 'Click Grant permission so macOS adds ClipHub to the Accessibility list (or click Open System Settings).',
     step2: 'Turn on the ClipHub switch in System Settings → Privacy & Security → Accessibility.',
     step3: 'Status refreshes automatically once enabled, or click Re-check.',
+    upgradeTip: 'After upgrading: if ClipHub already appears toggled on in System Settings yet still shows "Not granted", macOS may still hold the previous version\'s signature record—simply toggling it off and on will not refresh it. Click "Grant permission" to reset it automatically, or select ClipHub in System Settings, remove it with "−", re-add it, and turn it on (restart ClipHub if needed).',
   },
   about: {
     systemTitle: 'System',
