@@ -1,0 +1,43 @@
+#!/bin/sh
+set -u
+
+MARKER="/private/var/run/com.wefantasy.cliphub.upgrade"
+APP_BUNDLE_ID="com.wefantasy.cliphub"
+APP_PROC="ClipHub"
+
+rm -f "$MARKER"
+
+if pgrep -x "$APP_PROC" >/dev/null 2>&1; then
+  : > "$MARKER"
+  chmod 600 "$MARKER" 2>/dev/null || true
+
+  CONSOLE_USER="$(stat -f%Su /dev/console 2>/dev/null || true)"
+  if [ -n "$CONSOLE_USER" ] && [ "$CONSOLE_USER" != "root" ] && [ "$CONSOLE_USER" != "loginwindow" ]; then
+    USER_UID="$(id -u "$CONSOLE_USER" 2>/dev/null || true)"
+    if [ -n "$USER_UID" ]; then
+      launchctl asuser "$USER_UID" osascript -e "tell application id \"${APP_BUNDLE_ID}\" to quit" >/dev/null 2>&1 || true
+    fi
+  fi
+
+  i=0
+  while [ "$i" -lt 6 ] && pgrep -x "$APP_PROC" >/dev/null 2>&1; do
+    sleep 0.5
+    i=$((i + 1))
+  done
+
+  if pgrep -x "$APP_PROC" >/dev/null 2>&1; then
+    pkill -TERM -x "$APP_PROC" >/dev/null 2>&1 || true
+    i=0
+    while [ "$i" -lt 4 ] && pgrep -x "$APP_PROC" >/dev/null 2>&1; do
+      sleep 0.5
+      i=$((i + 1))
+    done
+  fi
+
+  if pgrep -x "$APP_PROC" >/dev/null 2>&1; then
+    pkill -KILL -x "$APP_PROC" >/dev/null 2>&1 || true
+    sleep 0.2
+  fi
+fi
+
+exit 0

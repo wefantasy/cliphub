@@ -153,7 +153,7 @@
 
 | 平台 | 发布产物格式 | 说明 |
 | :--- | :--- | :--- |
-| **macOS** | Universal `.dmg`（Apple Silicon + Intel） | 默认操作为「仅复制」，无需权限即可使用；如需自动粘贴或 `{{selection}}` 选区捕获，请在「设置 → 关于」中按引导开启**辅助功能**权限 |
+| **macOS** | Universal `.pkg` / `.dmg`（Apple Silicon + Intel） | 推荐使用 `.pkg` 安装或升级（会自动退出运行中的旧版本并在安装完成后重新启动）；使用 `.dmg` 手动替换前请先退出旧版本。默认操作为「仅复制」，无需权限即可使用；如需自动粘贴或 `{{selection}}` 选区捕获，请在「设置 → 关于」中按引导开启**辅助功能**权限 |
 | **Windows** | `amd64` / `arm64` 安装包（`.exe`）与便携版（`.zip`） | 开箱即用，支持双击托盘图标快速呼出 / 隐藏 |
 | **Linux** | `amd64` / `arm64` 的 `.deb`、`.rpm`、`.tar.gz` | 剪贴板读取需安装 `wl-clipboard`（Wayland）或 `xclip` / `xsel`（X11）；模拟粘贴需安装 `wtype` / `ydotool`（Wayland）或 `xdotool`（X11） |
 

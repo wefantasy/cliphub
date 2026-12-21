@@ -93,6 +93,7 @@ jobs:
           APPLE_CERT_P12_BASE64: ${{ secrets.APPLE_CERT_P12_BASE64 }}
           APPLE_CERT_PASSWORD: ${{ secrets.APPLE_CERT_PASSWORD }}
           APPLE_SIGNING_IDENTITY_SECRET: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+          APPLE_INSTALLER_SIGNING_IDENTITY_SECRET: ${{ secrets.APPLE_INSTALLER_SIGNING_IDENTITY }}
           APPLE_NOTARY_KEY_BASE64: ${{ secrets.APPLE_NOTARY_KEY_BASE64 }}
           APPLE_NOTARY_KEY_ID_SECRET: ${{ secrets.APPLE_NOTARY_KEY_ID }}
           APPLE_NOTARY_ISSUER_ID_SECRET: ${{ secrets.APPLE_NOTARY_ISSUER_ID }}
@@ -102,17 +103,26 @@ jobs:
             KEYCHAIN_PASSWORD="$(openssl rand -hex 16)"
             P12_PATH="${RUNNER_TEMP}/cert.p12"
 
-            echo "${APPLE_CERT_P12_BASE64}" | base64 --decode > "${P12_PATH}"
+            printf '%s' "${APPLE_CERT_P12_BASE64}" | tr -d '[:space:]' | base64 --decode > "${P12_PATH}"
             security create-keychain -p "${KEYCHAIN_PASSWORD}" "${KEYCHAIN_PATH}"
             security set-keychain-settings -lut 21600 "${KEYCHAIN_PATH}"
             security unlock-keychain -p "${KEYCHAIN_PASSWORD}" "${KEYCHAIN_PATH}"
             security import "${P12_PATH}" -P "${APPLE_CERT_PASSWORD}" -A -t cert -f pkcs12 -k "${KEYCHAIN_PATH}"
             security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "${KEYCHAIN_PASSWORD}" "${KEYCHAIN_PATH}"
             security list-keychains -d user -s "${KEYCHAIN_PATH}" $(security list-keychains -d user | tr -d '"')
+            if [[ -n "${APPLE_SIGNING_IDENTITY_SECRET}" ]] && [[ "${APPLE_SIGNING_IDENTITY_SECRET}" != "Developer ID Application"* ]]; then
+              CERT_PATH="${RUNNER_TEMP}/self-signed.crt"
+              security find-certificate -c "${APPLE_SIGNING_IDENTITY_SECRET}" -p "${KEYCHAIN_PATH}" > "${CERT_PATH}"
+              sudo security add-trusted-cert -d -r trustRoot -p codeSign -k /Library/Keychains/System.keychain "${CERT_PATH}"
+              rm -f "${CERT_PATH}"
+            fi
             rm -f "${P12_PATH}"
 
             echo "SIGNING_KEYCHAIN_PATH=${KEYCHAIN_PATH}" >> "$GITHUB_ENV"
             echo "APPLE_SIGNING_IDENTITY=${APPLE_SIGNING_IDENTITY_SECRET}" >> "$GITHUB_ENV"
+            if [[ -n "${APPLE_INSTALLER_SIGNING_IDENTITY_SECRET}" ]]; then
+              echo "APPLE_INSTALLER_SIGNING_IDENTITY=${APPLE_INSTALLER_SIGNING_IDENTITY_SECRET}" >> "$GITHUB_ENV"
+            fi
 
             if [[ -n "${APPLE_NOTARY_KEY_BASE64}" ]]; then
               NOTARY_KEY_PATH="${RUNNER_TEMP}/AuthKey.p8"
@@ -123,7 +133,7 @@ jobs:
             fi
           fi
 
-      - name: Package macOS Universal DMG
+      - name: Package macOS Universal DMG & PKG
         run: ./scripts/package.sh --version "${{ needs.frontend.outputs.version }}" --arch universal --skip-frontend
 
       - name: Clean up signing keychain
@@ -140,7 +150,9 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: release-macos
-          path: dist/*.dmg
+          path: |
+            dist/*.dmg
+            dist/*.pkg
           if-no-files-found: error
 
   package-windows:

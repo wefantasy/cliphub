@@ -114,23 +114,69 @@ if [[ "$OS" == "Darwin" ]]; then
     "$ROOT_DIR/build/darwin/Info.plist.tmpl" > "$APP_BUNDLE/Contents/Info.plist"
 
   xattr -cr "$APP_BUNDLE"
+  CODESIGN_KEYCHAIN_ARGS=()
+  if [[ -n "${SIGNING_KEYCHAIN_PATH:-}" ]]; then
+    CODESIGN_KEYCHAIN_ARGS=(--keychain "${SIGNING_KEYCHAIN_PATH}")
+  fi
   if [[ -n "${APPLE_SIGNING_IDENTITY:-}" ]]; then
-    echo "==> Signing ClipHub.app with Developer ID"
-    codesign --force --deep --options runtime --timestamp --sign "$APPLE_SIGNING_IDENTITY" "$APP_BUNDLE"
+    if [[ "${APPLE_SIGNING_IDENTITY}" == "Developer ID Application"* ]]; then
+      echo "==> Signing ClipHub.app with Developer ID"
+      codesign --force --deep --options runtime --timestamp "${CODESIGN_KEYCHAIN_ARGS[@]}" --sign "$APPLE_SIGNING_IDENTITY" "$APP_BUNDLE"
+    else
+      echo "==> Signing ClipHub.app with persistent certificate identity"
+      codesign --force --deep --timestamp=none "${CODESIGN_KEYCHAIN_ARGS[@]}" --sign "$APPLE_SIGNING_IDENTITY" "$APP_BUNDLE"
+    fi
   else
     echo "==> Ad-hoc signing ClipHub.app"
     codesign --force --deep --sign - "$APP_BUNDLE"
   fi
   codesign --verify --deep --strict "$APP_BUNDLE"
+  codesign -d -r- "$APP_BUNDLE" 2>&1 || true
 
   DMG_STAGE="$(mktemp -d)"
-  trap 'rm -rf "$DMG_STAGE"' EXIT
+  PKG_ROOT="$(mktemp -d)"
+  PKG_SCRIPTS="$(mktemp -d)"
+  cleanup_darwin() {
+    rm -rf "$DMG_STAGE" "$PKG_ROOT" "$PKG_SCRIPTS"
+  }
+  trap cleanup_darwin EXIT
+
   ditto "$APP_BUNDLE" "$DMG_STAGE/ClipHub.app"
   ln -s /Applications "$DMG_STAGE/Applications"
 
   DMG_PATH="$OUT_DIR/ClipHub-${VERSION}-darwin-${ARCH}.dmg"
   rm -f "$DMG_PATH"
   hdiutil create -volname "ClipHub" -srcfolder "$DMG_STAGE" -ov -format UDZO "$DMG_PATH"
+
+  mkdir -p "$PKG_ROOT/payload"
+  ditto "$APP_BUNDLE" "$PKG_ROOT/payload/ClipHub.app"
+  pkgbuild --analyze --root "$PKG_ROOT/payload" "$PKG_ROOT/components.plist"
+  /usr/libexec/PlistBuddy -c "Set :0:BundleIsRelocatable false" "$PKG_ROOT/components.plist"
+  /usr/libexec/PlistBuddy -c "Set :0:BundleIsVersionChecked false" "$PKG_ROOT/components.plist"
+
+  cp "$ROOT_DIR/build/darwin/pkg/preinstall" "$PKG_SCRIPTS/preinstall"
+  cp "$ROOT_DIR/build/darwin/pkg/postinstall" "$PKG_SCRIPTS/postinstall"
+  chmod +x "$PKG_SCRIPTS/preinstall" "$PKG_SCRIPTS/postinstall"
+
+  COMPONENT_PKG="$PKG_ROOT/ClipHub-component.pkg"
+  pkgbuild \
+    --root "$PKG_ROOT/payload" \
+    --component-plist "$PKG_ROOT/components.plist" \
+    --identifier "com.wefantasy.cliphub" \
+    --version "${NUMERIC_VERSION}" \
+    --install-location "/Applications" \
+    --scripts "$PKG_SCRIPTS" \
+    "$COMPONENT_PKG"
+
+  PKG_PATH="$OUT_DIR/ClipHub-${VERSION}-darwin-${ARCH}.pkg"
+  rm -f "$PKG_PATH"
+  if [[ -n "${APPLE_INSTALLER_SIGNING_IDENTITY:-}" ]]; then
+    echo "==> Building and signing macOS installer package: $PKG_PATH"
+    productbuild --package "$COMPONENT_PKG" --sign "$APPLE_INSTALLER_SIGNING_IDENTITY" "$PKG_PATH"
+  else
+    echo "==> Building macOS installer package: $PKG_PATH"
+    productbuild --package "$COMPONENT_PKG" "$PKG_PATH"
+  fi
 
   if [[ -n "${APPLE_NOTARY_KEY_PATH:-}" ]] && [[ -n "${APPLE_NOTARY_KEY_ID:-}" ]] && [[ -n "${APPLE_NOTARY_ISSUER_ID:-}" ]]; then
     echo "==> Notarizing and stapling $DMG_PATH"
@@ -140,9 +186,21 @@ if [[ "$OS" == "Darwin" ]]; then
       --issuer "$APPLE_NOTARY_ISSUER_ID" \
       --wait
     xcrun stapler staple "$DMG_PATH"
+
+    if [[ -n "${APPLE_INSTALLER_SIGNING_IDENTITY:-}" ]]; then
+      echo "==> Notarizing and stapling $PKG_PATH"
+      xcrun notarytool submit "$PKG_PATH" \
+        --key "$APPLE_NOTARY_KEY_PATH" \
+        --key-id "$APPLE_NOTARY_KEY_ID" \
+        --issuer "$APPLE_NOTARY_ISSUER_ID" \
+        --wait
+      xcrun stapler staple "$PKG_PATH"
+    fi
   fi
 
-  echo "==> Created macOS package: $DMG_PATH"
+  echo "==> Created macOS packages:"
+  echo "    $DMG_PATH"
+  echo "    $PKG_PATH"
 
 elif [[ "$OS" == "Linux" ]]; then
   if ! command -v wails3 >/dev/null 2>&1; then

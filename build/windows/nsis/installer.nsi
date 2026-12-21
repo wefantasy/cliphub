@@ -100,7 +100,21 @@ Function un.onInit
   !endif
 FunctionEnd
 
+!macro CloseRunningApp
+  nsExec::Exec 'taskkill /IM "${APP_EXE}" /T'
+  Pop $0
+  ${If} $0 == 0
+    Sleep 800
+  ${EndIf}
+  nsExec::Exec 'taskkill /F /IM "${APP_EXE}" /T'
+  Pop $0
+  ${If} $0 == 0
+    Sleep 500
+  ${EndIf}
+!macroend
+
 Section "Install"
+  !insertmacro CloseRunningApp
   SetOutPath "$INSTDIR"
   File "/oname=${APP_EXE}" "${BINARY_PATH}"
 
@@ -139,6 +153,7 @@ Section "Install"
 SectionEnd
 
 Section "Uninstall"
+  !insertmacro CloseRunningApp
   Delete "$SMPROGRAMS\${APP_NAME}.lnk"
   Delete "$DESKTOP\${APP_NAME}.lnk"
 

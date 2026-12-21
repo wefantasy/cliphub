@@ -144,6 +144,12 @@ func main() {
 			ApplicationShouldTerminateAfterLastWindowClosed: false,
 			ActivationPolicy:                                application.ActivationPolicyAccessory,
 		},
+		SingleInstance: &application.SingleInstanceOptions{
+			UniqueID: "com.wefantasy.cliphub",
+			OnSecondInstanceLaunch: func(_ application.SecondInstanceData) {
+				container.ShowWindow()
+			},
+		},
 		OnShutdown: func() {
 			if err := container.Close(); err != nil {
 				log.Printf("cliphub: shutdown error: %v", err)
